@@ -27,7 +27,9 @@
 // 0x34e8f60 -> the game callback 0x3e066a0, which rebuilds a job graph it shares with the sequencer 0x3e059a0 (graph at
 // obj+0x2c8, state word obj+0xb30) and crashed in 0x363d720 when it ran without a sequencer step. So the frame runs the
 // calc with only the sequencer delegate skipped (render setup, jobs and finalization run, SKIP_LOGIC) and the hand-off
-// skips the callback (post_draw_obj): both game-side steps then run once per calc.
+// skips the callback (post_draw_obj): both game-side steps then run once per calc. Such a frame still renders beside a
+// game job graph the callback left parked until the next step, so it can meet a command list the game is re-recording;
+// it then goes without that list instead of failing (raiders_tick_dead_handle).
 //
 // Each calc is the framework's own vt[0xf0] (0x11c0cc0 on 65536), which reads and resets fw+0x34c (the game's one-calc
 // "speed N" path, never seen above 1, and not used here). Input is sampled inside every calc, so
@@ -94,6 +96,7 @@ static int64_t debt_ns;     // wall time owed beyond the calcs run, within about
 static uint64_t hist[MAX_N + 1], calcs, frames, speed_n_seen;
 // For raiders_tick_fatal_note: the frame in progress on the game thread.
 static uint64_t frame_no, calc_total, last_calc_frame, gap_frame;
+static uint64_t dead_skips, dead_skips_total;   // raiders_tick_dead_handle (any thread)
 static int frame_n = -1;
 static uint32_t game_tid;
 
@@ -172,11 +175,11 @@ static void report(uint64_t now) {
     double s = (double)(now - report_ns) / 1e9;
     uint64_t shown = __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED);
     rt_log("tick: %.1f s: calc %llu (%.1f/s), procFrame %llu (%.1f/s), presents %.1f/s; "
-           "n 0:%llu 1:%llu 2:%llu 3:%llu 4:%llu; fw+0x34c above 1: %llu",
+           "n 0:%llu 1:%llu 2:%llu 3:%llu 4:%llu; fw+0x34c above 1: %llu; dead command handles skipped %llu",
            s, (unsigned long long)calcs, calcs / s, (unsigned long long)frames, frames / s,
            (double)(shown - report_frames0) / s, (unsigned long long)hist[0], (unsigned long long)hist[1],
            (unsigned long long)hist[2], (unsigned long long)hist[3], (unsigned long long)hist[4],
-           (unsigned long long)speed_n_seen);
+           (unsigned long long)speed_n_seen, (unsigned long long)__atomic_exchange_n(&dead_skips, 0, __ATOMIC_RELAXED));
     memset(hist, 0, sizeof hist);
     calcs = frames = 0;
     report_ns = now;
@@ -216,6 +219,30 @@ static void calc_frame(Cpu *c) {
     frames++;
     report(now);
 }
+
+// A command handle that is no longer live, met by CallCommands or CopyCommands (nvn_api_cmd.c copy_touch). In a
+// draw-only frame the frame goes without that list (returns 1, counted in the tick: line); anywhere else it stays fatal.
+// Why it can happen: the post-draw game callback kicks a job graph that does part of its work and then waits for the
+// next game step's "step started" event ([main+0x4e22198]+0x168; the callback clears it at 0x3e06770, the graph's job
+// waits at 0x3d22078, the sequencer signals it at 0x3e059dc and waits for the graph before logic and render). On the
+// title scene of 65536 the graph is pending after every calc. Draw-only frames skip the sequencer, so their render jobs
+// and draw run beside the parked graph, and the draw callback 0x34de360 -> 0x32dbf90 -> 0x32d62e0 collects command
+// list handles (handle at list+0x50, "valid" bit 0 at list+0x58). Between a list's begin (0x322d070: it re-adds the
+// list's own control memory, which retires the old handle, and keeps bit 0 set) and its end (0x322d260), that handle is
+// released. Finishing the graph on a draw-only frame (signal the event, wait for its queue) lost most of the 3D (about
+// 224 draws a frame instead of 1170); waiting without the signal hung; running the callback just before the next calc
+// instead of after the draw gave shadow flicker and ghosting in motion. Which list it was is in the first skips' log.
+int raiders_tick_dead_handle(void) {
+    if (!tick_on || !__atomic_load_n(&draw_only, __ATOMIC_ACQUIRE)) return 0;
+    __atomic_fetch_add(&dead_skips, 1, __ATOMIC_RELAXED);
+    uint64_t total = __atomic_add_fetch(&dead_skips_total, 1, __ATOMIC_RELAXED);
+    if (total <= 8)
+        rt_log("tick: a draw-only frame (procFrame %llu) skips a command list whose handle is no longer live (%llu so "
+               "far); its guest frames follow", (unsigned long long)frame_no, (unsigned long long)total);
+    return 1;
+}
+
+int raiders_tick_dead_handle_logged(void) { return __atomic_load_n(&dead_skips_total, __ATOMIC_RELAXED) <= 8; }
 
 // Called just before a fatal that a frame without a game step could cause (nvn_api_cmd.c, a dead command handle), so
 // the log says whether the failing frame was draw-only. Reads the game thread's fields without a lock: a hint only.
