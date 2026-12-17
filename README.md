@@ -1,6 +1,6 @@
 # SPR Recomp
 
-This is a fork from the main repo updated and with my own clauded up changes, I don't even read them as i'm not a dev that understands them so there isn't much of a point. Consider that a warning/disclaimer. 
+This is a fork from the main repo updated and with my own clauded up changes, I don't even read them as i'm not a dev that understands them so there isn't much of a point. Consider that a warning/AI slop disclaimer. 
 
 I test with
 RX 9070XT 
@@ -11,8 +11,31 @@ I try to thoroughly test them but I'm stuck between talking to Claude and playin
 
 Claude's summary of our changes.
 
+Everything below is on top of upstream 0.3.1, experimental, and off unless you turn it on. A setting goes in
+`dkb.ini` (`key = value`) or in the environment as `TOTK_` plus the key in capitals (`TOTK_RAIDERS_TICK=auto`).
 
+- **Normal game speed below 60 fps** (`raiders_tick = auto`). The game slows down when it drops under 60 fps. This
+  runs the game's own logic step up to 4 times per shown frame, so it keeps 60 updates a second. `once` and `2`-`4`
+  are for testing.
+- **Frame rates above 60** (`raiders_tick = auto` with `fps_limit = 120`, `144`, `display` or `unlimited`). Frames
+  without a logic step redraw the current state, so game speed stays 60 updates a second.
+- **Frame generation with normal vsync, so it works on AMD** (`frame_gen = 2x`). It used to make no frames without
+  mailbox present mode, which AMD's driver does not have. Under FIFO it now works when the display's refresh is at
+  least 2.1 times the game's frame rate: 126 Hz for 60 fps, 252 Hz for 120 fps.
+- **The performance overlay shows both rates** with frame generation on, e.g. `120 fps · 240 shown`.
+- **Better crash logs** for a released command list, and with the tick on a redrawn frame skips such a list instead
+  of crashing.
 
+Tested on update 65536 with the hardware above and a 360 Hz FreeSync display: about 45 minutes uncapped (median around
+145 fps), two sessions at 120 fps with frame generation (240 shown), and play at about 27 fps with the tick.
+
+Known issues:
+- Loading-screen icons can flash as solid squares above 60 fps (`fps_limit = 60` avoids it).
+- One crash while loading into a mission was seen before the crash fix; none in about an hour of play since.
+- Audio crackling/static has been heard with the tick on and the frame rate uncapped.
+- Frame generation also interpolates the game's own UI, so the HUD can ghost; fast motion shows artifacts; 2x only.
+- The overlay's "Frame limit" row shows 60 even when `fps_limit` is higher with the tick on.
+- Above about 190 fps the CPU side of the renderer is the limit.
 
 <a href="https://recomplauncher.com/game/spr-recomp-project"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
