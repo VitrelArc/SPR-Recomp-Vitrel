@@ -26,6 +26,7 @@
 #include "cfg.h"
 #include "dispatch.h"
 #include "host.h"
+#include "layout.h"
 #include "nvn_api.h"
 #include "platform/platform.h"
 
@@ -33,6 +34,33 @@
 #define GAP_NS 250000000ull     // longer frames are a load or a pause: no catch-up
 #define MAX_N 4
 #define REPORT_NS 5000000000ull
+
+// On 65536 the MethodTree brackets the sequencer with render setup and finalization. Open the command
+// bank on the first calc, then run render jobs and close it on the last. Reopening it discards one-shot
+// work (including the color LUT). Deferring setup until the last calc also loses the water passes.
+// Workers execute the jobs, so they must see the same phase as the game thread.
+enum { DEFER_RENDER = 1, BANK_OPEN = 2 };
+static unsigned calc_phase;
+
+// Replace ldrb w8, [x0, #0x7c] in the node dispatcher. Bit 0 skips only the delegate, leaving child
+// traversal and the game's pause state intact. The direct member function is at node + 0x60.
+static void node_flags(Cpu *c) {
+    uintptr_t node = c->x[0];
+    c->x[8] = *(const uint8_t *)(node + 0x7c);
+    unsigned phase = __atomic_load_n(&calc_phase, __ATOMIC_ACQUIRE);
+    if (!phase || (c->x[8] & 1)) return;
+    uint64_t fn = *(const uint64_t *)(node + 0x60);
+    if ((fn == MOD_MAIN_BASE + 0x34dd9e0 && (phase & BANK_OPEN)) ||
+        (fn == MOD_MAIN_BASE + 0x34de260 && (phase & DEFER_RENDER)))
+        c->x[8] |= 1;
+}
+
+// Replace ldr w22, [x0, #0x10] in the render worker. A zero mask takes the job's normal empty exit.
+// Keep scheduling and completion intact. Running the body without fresh setup can block in 337cc60.
+static void job_flags(Cpu *c) {
+    unsigned phase = __atomic_load_n(&calc_phase, __ATOMIC_ACQUIRE);
+    c->x[22] = phase & DEFER_RENDER ? 0 : *(const uint32_t *)(c->x[0] + 0x10);
+}
 
 static int forced;          // 1..4: n every frame; 0: catch-up
 static uint32_t slow_ms;    // TOTK_RAIDERS_TICK_SLOW
@@ -89,8 +117,11 @@ static void calc_frame(Cpu *c) {
         uint32_t speed_n = *(const volatile uint32_t *)(uintptr_t)(fw + 0x34c);
         if (speed_n > 1 && speed_n_seen++ < 8)
             rt_log("tick: fw+0x34c = %u before calc %d of a frame", speed_n, i + 1);
+        unsigned phase = (i ? BANK_OPEN : 0) | (i + 1 < n ? DEFER_RENDER : 0);
+        __atomic_store_n(&calc_phase, phase, __ATOMIC_RELEASE);
         rt_call(c, calc, 1, fw);
     }
+    __atomic_store_n(&calc_phase, 0, __ATOMIC_RELEASE);
     hist[n]++;
     calcs += (uint64_t)n;
     frames++;
@@ -104,7 +135,10 @@ void raiders_tick_init(void) {
     forced = v && !strcmp(v, "once") ? 1 : n >= 2 ? (n > MAX_N ? MAX_N : n) : 0;
     const char *slow = cfg_get("TOTK_RAIDERS_TICK_SLOW");
     slow_ms = slow ? (uint32_t)strtoul(slow, NULL, 10) : 0;
-    rt_register_host((uint64_t)(uintptr_t)rt_patch_page() + 0x10, calc_frame);
+    uint64_t page = (uint64_t)(uintptr_t)rt_patch_page();
+    rt_register_host(page + 0x10, calc_frame);
+    rt_register_host(page + 0x20, node_flags);
+    rt_register_host(page + 0x30, job_flags);
     if (forced) rt_log("tick: Raiders fixed tick on, %d calcs every frame (forced)%s", forced, slow_ms ? ", slow test" : "");
     else rt_log("tick: Raiders fixed tick on, catch-up to 60 calcs a second, at most %d a frame%s", MAX_N,
                 slow_ms ? ", slow test" : "");
