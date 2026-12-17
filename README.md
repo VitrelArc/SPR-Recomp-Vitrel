@@ -1,5 +1,19 @@
 # SPR Recomp
 
+This is a fork from the main repo updated and with my own clauded up changes, I don't even read them as i'm not a dev that understands them so there isn't much of a point. Consider that a warning/disclaimer. 
+
+I test with
+RX 9070XT 
+Ryzen 9 9950X3D
+32GB DDR5 6000Mhz
+
+I try to thoroughly test them but I'm stuck between talking to Claude and playing so I'm not too far in.
+
+Claude's summary of our changes.
+
+
+
+
 <a href="https://recomplauncher.com/game/spr-recomp-project"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
 ## Dont forget to follow me on twitter for updates on futures releases ! : https://x.com/Lyriiiie
