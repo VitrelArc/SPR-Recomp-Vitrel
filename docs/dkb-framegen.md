@@ -1,7 +1,8 @@
 # Frame generation (experimental)
 
 > [!NOTE]
-> Inherited from DKB Recomp and measured on Bananza; not tried with *Splatoon Raiders*.
+> Inherited from DKB Recomp and measured on Bananza; also run on *Splatoon Raiders* under FIFO on a 360 Hz display
+> (AMD, game at 60 and 120 fps).
 
 Off by default. Code: `runtime/vk_framegen.c`, pacing arithmetic in `runtime/fg_pace.h`, shaders in `runtime/shaders/fg_*.comp`.
 
@@ -23,8 +24,11 @@ Set `FRAME_GEN=2x` in `dkb.ini`, or `TOTK_FRAME_GEN=2x` in the environment. It c
 
 Without these, no made frames are produced (one log line says why) and presentation is unchanged:
 
-- Bananza only.
-- Present mode `mailbox` or `immediate` (`TOTK_VK_PRESENT`). With `fifo` the two presents per game frame would block the present thread.
+- Not TotK, which keeps its back-edge pacing (Bananza and *Splatoon Raiders* qualify).
+- Present mode `mailbox` or `immediate` (`TOTK_VK_PRESENT`), or `fifo` / FIFO relaxed when the display refresh is at least
+  2.1 times the game's rate (`fg_pace.h` `fg_pace_fifo_ok`: 126 Hz for a game at 60 fps). Each FIFO present waits one
+  refresh at most, so the two presents of a game frame fit; below that the log names the refresh and the rate needed,
+  and the rate is followed while refused. AMD's driver has no mailbox: `mailbox` falls back to FIFO relaxed there.
 - Window texture format 8-bit UNORM (RGBA8 or BGRA8) with blit-source support.
 - Not with native HDR output (the picture holds PQ code values, which cannot be blended).
 
@@ -52,12 +56,18 @@ Every 5 seconds:
 - real cut short: the game's frame was flipped before its half-interval wait ended because a newer frame was already waiting.
 - late >2 ms: the game's frame flipped more than 2 ms after its due time.
 
+A second line gives the spacing of the shown frames: the gaps between flips against half the interval (mean, the share
+more than 2 ms off, the 99th percentile) and the time the present calls of a job took.
+
 ## Known limits
 
 - The overlay is drawn last on every shown frame and is never interpolated. The game's own UI is part of the game picture the made frame is built from.
 - Input latency is unchanged: the made frame is not newer than the real one.
 - Extra GPU cost: a blit, luma, block matching, median and synthesis pass per game frame.
 - Experimental: artifacts around fast or occluded motion are expected.
+- Under FIFO it needs a display of at least 2.1 times the game's rate; a 60 Hz or 120 Hz display gets no made frames
+  at a game rate of 60.
+- The performance overlay's frame rate counts game frames only; the `fg:` line gives the shown rate.
 
 ## Attribution
 
