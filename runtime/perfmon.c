@@ -23,6 +23,7 @@
 #include "perfmon.h"
 #include "platform/platform.h"
 #include "sysinfo.h"
+#include "vk.h"
 
 static PlatMutex g_lock = PLAT_MUTEX_INIT;   // everything below
 static PerfStats g_stats;                    // the machine numbers the sampler wrote; the rest is made per snapshot
@@ -30,6 +31,8 @@ static PerfStats g_stats;                    // the machine numbers the sampler 
 // ---- frames
 static float g_ring[PERF_HISTORY];
 static uint64_t g_ring_at[PERF_HISTORY];   // when each frame ended
+static uint64_t g_ring_made[PERF_HISTORY];   // generated presents during each game's frame interval
+static uint64_t g_made_prev;
 static int g_ring_n, g_ring_pos;
 
 // The per-frame counters, summed since t0 (the overlay's lines are averages over half a second).
@@ -42,12 +45,15 @@ static struct {
 void perfmon_frame(uint64_t now, uint64_t interval_ns, const uint64_t *wait_ns, uint64_t replay_ns,
                    int64_t tex_uploads) {
     plat_mutex_lock(&g_lock);
+    uint64_t made = vk_fg_counts(NULL);
     if (interval_ns) {
         g_ring[g_ring_pos] = (float)(interval_ns / 1e6);
         g_ring_at[g_ring_pos] = now;
+        g_ring_made[g_ring_pos] = g_ring_n ? made - g_made_prev : 0;
         g_ring_pos = (g_ring_pos + 1) % PERF_HISTORY;
         if (g_ring_n < PERF_HISTORY) g_ring_n++;
     }
+    g_made_prev = made;
     g_win.frames++;
     g_win.replay += replay_ns / 1e6;
     g_win.pipe += wait_ns[PERF_PIPE] / 1e6;
@@ -59,15 +65,19 @@ void perfmon_frame(uint64_t now, uint64_t interval_ns, const uint64_t *wait_ns, 
 
 static void frames_summary(PerfStats *s, uint64_t now) {   // (lock held)
     double sum = 0, mx = 0;
+    uint64_t made = 0;
     int n = 0;
     for (int i = 0; i < g_ring_n; i++) {
         int k = (g_ring_pos - 1 - i + PERF_HISTORY) % PERF_HISTORY;
         if (now - g_ring_at[k] > 1000000000ull) break;   // the last second
         sum += g_ring[k];
+        made += g_ring_made[k];
         if (g_ring[k] > mx) mx = g_ring[k];
         n++;
     }
     s->fps = n && sum > 0 ? (float)(n * 1000.0 / sum) : 0;
+    s->shown_fps = sum > 0 ? (float)((n + made) * 1000.0 / sum) : 0;
+    vk_fg_counts(&s->fg_on);
     s->frame_ms_avg = n ? (float)(sum / n) : 0;
     s->frame_ms_max = (float)mx;
     for (int i = 0; i < PERF_HISTORY; i++) {   // oldest first; frames not seen yet read 0
@@ -348,8 +358,8 @@ void perfmon_mode(int mode) {
 }
 
 void perfmon_snapshot(PerfStats *out) {
-    uint64_t now = plat_now_ns();
     plat_mutex_lock(&g_lock);
+    uint64_t now = plat_now_ns();
     frames_summary(&g_stats, now);
     counters_summary(now);
     *out = g_stats;

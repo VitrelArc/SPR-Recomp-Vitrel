@@ -55,6 +55,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_PERF_OFF] = "Off", [UI_MENU_PERF_FPS] = "FPS", [UI_MENU_PERF_FULL] = "Full",
     // printf format of the overlay line in FPS mode: the frame rate
     [UI_PERF_LINE_FPS] = "%.0f fps",
+    [UI_PERF_LINE_FPS_SHOWN] = "%.0f fps · %.0f shown",
     [UI_MENU_GRAPHICS] = "Picture",
     [UI_MENU_OUTPUT_RES] = "Render resolution",
     [UI_MENU_ULTRAWIDE] = "Ultrawide",
@@ -369,6 +370,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_OV_NO_UPSCALER] = "no upscaler",
     [UI_MENU_OV_FMT_FSR] = "AMD FSR 1, sharpness %d%%", [UI_MENU_OV_SCALE_NONE] = "none (1:1)",
     [UI_MENU_OV_SCALE_BILINEAR] = "bilinear",
+    [UI_MENU_OV_SHOWN] = "Shown %.0f fps (2x)",
 };
 
 static const char *const text_ru[UI_TEXT_COUNT] = {
@@ -405,6 +407,7 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
                                   "режимы.",
     [UI_MENU_PERF_OFF] = "Выкл.", [UI_MENU_PERF_FPS] = "FPS", [UI_MENU_PERF_FULL] = "Полный",
     [UI_PERF_LINE_FPS] = "%.0f к/с",
+    [UI_PERF_LINE_FPS_SHOWN] = "%.0f к/с · %.0f на экране",
     [UI_MENU_GRAPHICS] = "Изображение",
     [UI_MENU_OUTPUT_RES] = "Разрешение рендеринга",
     [UI_MENU_ULTRAWIDE] = "Ультраширокий экран",
@@ -721,6 +724,7 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_OV_NO_UPSCALER] = "без апскейлера",
     [UI_MENU_OV_FMT_FSR] = "AMD FSR 1, резкость %d%%", [UI_MENU_OV_SCALE_NONE] = "нет (1:1)",
     [UI_MENU_OV_SCALE_BILINEAR] = "билинейное",
+    [UI_MENU_OV_SHOWN] = "На экране %.0f к/с (2x)",
 };
 
 static const char *const text_ko[UI_TEXT_COUNT] = {
@@ -754,6 +758,7 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
                                   "메모리 부하, 온도, 렌더 스레드 대기 시간을 추가로 표시합니다. F10으로 모드를 순환합니다.",
     [UI_MENU_PERF_OFF] = "끄기", [UI_MENU_PERF_FPS] = "FPS", [UI_MENU_PERF_FULL] = "전체",
     [UI_PERF_LINE_FPS] = "%.0f fps",
+    [UI_PERF_LINE_FPS_SHOWN] = "%.0f fps · 화면 %.0f fps",
     [UI_MENU_GRAPHICS] = "화질",
     [UI_MENU_OUTPUT_RES] = "렌더링 해상도",
     [UI_MENU_ULTRAWIDE] = "울트라와이드",
@@ -1053,6 +1058,7 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_OV_NO_UPSCALER] = "업스케일러 없음",
     [UI_MENU_OV_FMT_FSR] = "AMD FSR 1, 선명도 %d%%", [UI_MENU_OV_SCALE_NONE] = "없음 (1:1)",
     [UI_MENU_OV_SCALE_BILINEAR] = "바이리니어",
+    [UI_MENU_OV_SHOWN] = "화면 %.0f fps (2x)",
 };
 
 #define SWKBD_ONLY(name, ...) static const char *const name[UI_TEXT_COUNT] = {SWKBD(__VA_ARGS__)}

@@ -78,7 +78,16 @@ static struct {
 // first: that order everywhere), so each holds this lock for its whole run; vk_fg_show copies what it needs and presents
 // without it.
 static PlatMutex fgl = PLAT_MUTEX_INIT;
+static uint64_t made_total, last_made_ns;
 enum { SAY_HDR = 1, SAY_MODE = 2, SAY_GAME = 4, SAY_FMT = 8, SAY_BLIT = 16 };
+
+uint64_t vk_fg_counts(int *active) {
+    if (active) {
+        uint64_t last = __atomic_load_n(&last_made_ns, __ATOMIC_RELAXED);
+        *active = last && kern_now_ns() - last < 1000000000ull && !strcmp(cfg_value("TOTK_FRAME_GEN"), "2x");
+    }
+    return __atomic_load_n(&made_total, __ATOMIC_RELAXED);
+}
 
 static void say(int bit, const char *msg, int arg) {
     if (S.said & bit) return;
@@ -333,6 +342,7 @@ static int record(VkImage src, VkFormat fmt, int w, int h, const int crop[4]) {
     if (S.dead || !c) return 0;
     if (gfx_window_closing()) return 0;   // the exit is about to free everything below
     if (strcmp(cfg_value("TOTK_FRAME_GEN"), "2x")) {   // off, or turned off while running: hand the images back
+        __atomic_store_n(&last_made_ns, 0, __ATOMIC_RELAXED);
         if (S.w) {
             vk_queue_lock();
             vkDeviceWaitIdle(c->device);
@@ -484,6 +494,8 @@ void vk_fg_show(int (*pending)(void), uint64_t frame) {
     uint64_t t0 = kern_now_ns();
     vk_present_image(made, VK_IMAGE_LAYOUT_GENERAL, HIST_FMT, w, h, NULL);
     uint64_t made_at = kern_now_ns();
+    __atomic_add_fetch(&made_total, 1, __ATOMIC_RELAXED);
+    __atomic_store_n(&last_made_ns, made_at, __ATOMIC_RELAXED);
     if (frame) vk_thumbs_frame(frame);   // the thumbnail and the dump name the game's frame, not the made one
     uint64_t b0 = kern_now_ns();
     vk_present_blit(real, VK_IMAGE_LAYOUT_GENERAL, HIST_FMT, w, h, NULL);
@@ -529,6 +541,7 @@ void vk_fg_show(int (*pending)(void), uint64_t frame) {
 void vk_fg_release(void) {
     VkCtx *c = vk_ctx();
     plat_mutex_lock(&fgl);
+    __atomic_store_n(&last_made_ns, 0, __ATOMIC_RELAXED);
     if (c && S.tried) {
         free_all(c);
         memset(&S, 0, sizeof S);
