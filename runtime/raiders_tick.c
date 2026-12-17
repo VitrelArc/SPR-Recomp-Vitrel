@@ -13,8 +13,19 @@
 //   1 / auto   catch-up: n = 1 + the whole 1/60 s periods the frames are behind, rounded, at most 4; a frame gap over
 //              0.25 s (loading) forgets the debt instead of catching it up
 // TOTK_RAIDERS_TICK_SLOW=<ms>: test only, sleeps that long before the calcs of every frame, so an unattended run can
-// see a game that cannot hold 60 (17 gives about 30 fps; TOTK_FPS_LIMIT does not slow Raiders, which has no realtime
-// set). Every 5 s a `tick:` line gives calcs and frames per second and the n histogram.
+// see a game that cannot hold 60 (17 gives about 30 fps). Every 5 s a `tick:` line gives calcs and frames per second
+// and the n histogram.
+//
+// TOTK_FPS_LIMIT (live) sets the pacer while the tick is on (raiders_tick_period, called from nvn_api_obj.c
+// present_period); with the tick off the pacer keeps the game's own interval, 60 fps. In catch-up the limit holds at
+// most 60: every shown frame needs a calc (below). once and forced follow it fully, so
+// TOTK_RAIDERS_TICK=once with TOTK_FPS_LIMIT=unlimited measures the uncapped frame rate, with the game running
+// fps/60 times too fast.
+//
+// Why no frame above 60 can skip its calc (65536): with 0 calcs, the draw hand-off vt[0x110] (0x31b9ac0)
+// runs a post-draw render job, 0x34e07b0 -> 0x34e8f60 -> a game callback 0x3e066a0. That callback passes [obj+0x2d0] to
+// 0x363d720, and the pointer is null without that frame's game sequencer 0x3e059a0. Running render setup, jobs and
+// finalization without the sequencer hit the same null read.
 //
 // Each calc is the framework's own vt[0xf0] (0x11c0cc0 on 65536), which reads and resets fw+0x34c (the game's one-calc
 // "speed N" path, never seen above 1, and not used here). Input is sampled inside every calc, so
@@ -25,6 +36,7 @@
 
 #include "cfg.h"
 #include "dispatch.h"
+#include "gfx.h"
 #include "host.h"
 #include "layout.h"
 #include "nvn_api.h"
@@ -62,11 +74,57 @@ static void job_flags(Cpu *c) {
     c->x[22] = phase & DEFER_RENDER ? 0 : *(const uint32_t *)(c->x[0] + 0x10);
 }
 
+static int tick_on;         // the patch set is on: calc_frame runs and the pacer follows the frame limit
 static int forced;          // 1..4: n every frame; 0: catch-up
 static uint32_t slow_ms;    // TOTK_RAIDERS_TICK_SLOW
 static uint64_t last_ns, report_ns, report_frames0;
 static int64_t debt_ns;     // wall time owed beyond the calcs run, within about +-half a period
 static uint64_t hist[MAX_N + 1], calcs, frames, speed_n_seen;
+
+// TOTK_FPS_LIMIT, read live: 30..360, display (the monitor's refresh rate) or unlimited, as frame_rate.c parses it for
+// the real-time step, which Raiders does not use.
+#define LIMIT_NONE (-1)
+static int limit_hz = -2;       // 0: display; LIMIT_NONE: unlimited; -2 before the first read
+static unsigned limit_version;
+static int limit_read;
+
+static void limit_live(void) {
+    unsigned v = cfg_version();
+    if (limit_read && v == limit_version) return;
+    limit_read = 1;
+    limit_version = v;
+    const char *e = cfg_get("TOTK_FPS_LIMIT");
+    int hz = 60;
+    if (e && !strcmp(e, "display")) hz = 0;
+    else if (e && !strcmp(e, "unlimited")) hz = LIMIT_NONE;
+    else if (e && *e) {
+        char *end;
+        long n = strtol(e, &end, 10);
+        if (!*end && n >= 30 && n <= 360) hz = (int)n;
+    }
+    if (hz == limit_hz) return;
+    limit_hz = hz;
+    const char *what = forced ? "the game runs fps/60 times too fast above 60" : "catch-up holds at most 60 fps";
+    if (hz == LIMIT_NONE) rt_log("tick: frame limit none (unlimited); %s", what);
+    else if (hz) rt_log("tick: frame limit %d fps%s%s", hz, hz > 60 ? "; " : "", hz > 60 ? what : "");
+    else rt_log("tick: frame limit at the monitor's refresh rate; %s", what);
+}
+
+// nvn_api_obj.c present_period: 1 with the tick on, *ns = the shortest frame (0: present at once); 0 with it off, and
+// the pacer keeps the game's interval.
+int raiders_tick_period(uint64_t *ns) {
+    if (!tick_on) return 0;
+    limit_live();
+    uint64_t p = 0;
+    if (limit_hz != LIMIT_NONE) {
+        double hz = limit_hz > 0 ? limit_hz : gfx_window_refresh_hz();
+        if (hz < 30) hz = 60;   // display rate not measured yet
+        if (hz > 360) hz = 360;
+        p = (uint64_t)(1e9 / hz + 0.5);
+    }
+    *ns = !forced && p < PERIOD_NS ? PERIOD_NS : p;
+    return 1;
+}
 
 static int frame_calcs(uint64_t now) {
     if (forced) return forced;
@@ -130,6 +188,7 @@ static void calc_frame(Cpu *c) {
 
 void raiders_tick_init(void) {
     if (!rt_patch_enabled(rt_patch_set("raiderstick"))) return;
+    tick_on = 1;
     const char *v = cfg_get("TOTK_RAIDERS_TICK");
     int n = v ? atoi(v) : 0;
     forced = v && !strcmp(v, "once") ? 1 : n >= 2 ? (n > MAX_N ? MAX_N : n) : 0;

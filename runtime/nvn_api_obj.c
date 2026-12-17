@@ -743,6 +743,8 @@ NVN_API(nvnWindowSetCrop) {
 #define VSYNC_HZ 60ull
 static uint64_t present_period(const win_t *o) {
     if (frame_step_realtime()) return frame_step_cap_ns();
+    uint64_t tick_ns;   // Raiders' fixed tick (raiders_tick.c) keeps game speed itself, so the frame limit applies
+    if (raiders_tick_period(&tick_ns)) return tick_ns;
     return (o->interval > 0 ? (uint64_t)o->interval : 1ull) * 1000000000ull / VSYNC_HZ;
 }
 
