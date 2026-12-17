@@ -27,3 +27,41 @@ static inline int fg_pace_over_refresh(int64_t interval, double refresh_hz) {
     if (refresh_hz <= 0) refresh_hz = 60.0;
     return 2e9 / (double)interval > refresh_hz * 1.05;
 }
+
+// Whether vsync (FIFO, and FIFO relaxed, which vk_present.c gives in place of a missing mailbox) leaves room for 2x: the
+// display's refresh is at least FG_FIFO_ROOM times the game's rate. Each present then waits at most one refresh period,
+// so the made frame and the game's both get a vblank of their own within the game's interval and the present thread
+// never falls a game frame behind. Below that the two presents of a job would block it and halve the game's rate.
+// interval <= 0 (none yet) counts as 60 fps; refresh_hz <= 0 (unknown) counts as 60 Hz.
+#define FG_FIFO_ROOM 2.1
+static inline int fg_pace_fifo_ok(int64_t interval, double refresh_hz) {
+    if (interval <= 0) interval = 16666667;
+    if (refresh_hz <= 0) refresh_hz = 60.0;
+    return refresh_hz * (double)interval >= FG_FIFO_ROOM * 1e9;
+}
+
+// The spread of the shown frames' spacing (the fg: 5 s line): each flip-to-flip gap's distance from interval / 2 goes
+// into one of FG_DEV_BUCKETS buckets FG_DEV_STEP wide, the last one taking everything above.
+#define FG_DEV_BUCKETS 201
+#define FG_DEV_STEP 100000ll   // 0.1 ms
+static inline int fg_pace_dev_bucket(int64_t gap, int64_t interval) {
+    int64_t d = gap - interval / 2;
+    if (d < 0) d = -d;
+    d /= FG_DEV_STEP;
+    return d >= FG_DEV_BUCKETS - 1 ? FG_DEV_BUCKETS - 1 : (int)d;
+}
+
+// The deviation that pct percent of the gaps counted in hist stay under: the upper edge of the bucket the pct-th
+// percentile falls in, in ns (FG_DEV_BUCKETS * FG_DEV_STEP: over the range). 0 when nothing was counted.
+static inline int64_t fg_pace_dev_pct(const uint32_t *hist, double pct) {
+    uint64_t n = 0, acc = 0;
+    for (int i = 0; i < FG_DEV_BUCKETS; i++) n += hist[i];
+    if (!n) return 0;
+    double want = (double)n * pct / 100.0;
+    uint64_t need = (uint64_t)want;
+    if ((double)need < want) need++;
+    if (need < 1) need = 1;
+    for (int i = 0; i < FG_DEV_BUCKETS; i++)
+        if ((acc += hist[i]) >= need) return (int64_t)(i + 1) * FG_DEV_STEP;
+    return (int64_t)FG_DEV_BUCKETS * FG_DEV_STEP;
+}
