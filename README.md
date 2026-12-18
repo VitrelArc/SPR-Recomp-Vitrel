@@ -2,12 +2,16 @@
 
 This is a fork from the main repo updated and with my own clauded up changes, I don't even read them as i'm not a dev that understands them so there isn't much of a point. Consider that a warning/AI slop disclaimer. 
 
-I test with
+I test with:
+Windows 11
 RX 9070XT 
 Ryzen 9 9950X3D
-32GB DDR5 6000Mhz
+32GB DDR5
+Only AMD tests, I have no idea how or if Nvidia cards would run with these changes.
 
 I try to thoroughly test them but I'm stuck between talking to Claude and playing so I'm not too far in.
+There are still issues mostly graphical and the little time i did spend playing was pretty stable with few full crashes.
+
 
 Claude's summary of our changes.
 
