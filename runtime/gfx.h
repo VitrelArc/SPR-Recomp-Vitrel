@@ -174,7 +174,9 @@ typedef struct {
     void (*texture_release)(const tex_t *t);
     void (*program_release)(const prog_t *p);
     // submitted_ticks is the front end's immutable entry tick, including 0; it is not GPU execution time.
-    uint64_t (*submit)(const uint64_t *handles, int n, uint64_t submitted_ticks); // returns this submission's fence
+    uint64_t (*submit)(const uint64_t *handles, int n, uint64_t submitted_ticks); // borrowed streams, synchronous
+    // Only for pinned NVN records. The worker drops each reference when CPU replay completes.
+    uint64_t (*submit_async)(const uint64_t *records, int n, uint64_t submitted_ticks);
     int  (*fence_wait)(uint64_t value, uint64_t timeout_ns);   // 1 reached; caller has given its core up
     uint64_t (*fence_done)(void);                          // highest value whose side effects are written
     // Queues the present and returns at once; the host present goes out at at_ns (kern_now_ns clock), at once when that

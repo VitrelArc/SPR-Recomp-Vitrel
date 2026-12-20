@@ -97,13 +97,18 @@ static uint64_t hist[MAX_N + 1], calcs, frames, speed_n_seen;
 // For raiders_tick_fatal_note: the frame in progress on the game thread.
 static uint64_t frame_no, calc_total, last_calc_frame, gap_frame;
 static uint64_t dead_skips, dead_skips_total;   // raiders_tick_dead_handle (any thread)
-static int frame_n = -1;
-static uint32_t game_tid;
+// Guest calcs started so far; counts up before each calc runs (draw-only frames do not count).
+static volatile uint64_t calc_id;
+
+uint64_t raiders_tick_calc_id(void) { return tick_on ? __atomic_load_n(&calc_id, __ATOMIC_ACQUIRE) : UINT64_MAX; }
+static _Atomic int frame_n = -1;
+static _Atomic uint32_t game_tid;
 
 // TOTK_FPS_LIMIT, read live: 30..360, display (the monitor's refresh rate) or unlimited, as frame_rate.c parses it for
 // the real-time step, which Raiders does not use.
 #define LIMIT_NONE (-1)
-static int limit_hz = -2;       // 0: display; LIMIT_NONE: unlimited; -2 before the first read
+static _Atomic int limit_hz = -2;       // 0: display; LIMIT_NONE: unlimited; -2 before the first read
+static _Atomic uint64_t limit_period;  // published by the pacer for the game thread and overlay
 static unsigned limit_version;
 static int limit_read;
 
@@ -141,8 +146,16 @@ int raiders_tick_period(uint64_t *ns) {
         if (hz > 360) hz = 360;
         p = (uint64_t)(1e9 / hz + 0.5);
     }
+    limit_period = p;
     *ns = p;
     return 1;
+}
+
+int raiders_tick_active(void) { return tick_on; }
+
+double raiders_tick_limit_hz(void) {
+    uint64_t ns = limit_period;
+    return ns ? 1e9 / ns : 0;
 }
 
 static int frame_calcs(uint64_t now) {
@@ -156,6 +169,12 @@ static int frame_calcs(uint64_t now) {
     // Rounded: 30 fps gives 2 every frame, not 1,2,2,... Above 60 fps it gives 0 on some frames: a frame that renders
     // the current state again (calc_frame).
     int64_t n = (owed + (int64_t)PERIOD_NS / 2) / (int64_t)PERIOD_NS;
+    // A short present after a hitch must not park the sequencer at a 30-60 Hz cap.
+    // Keep fractional timing error, but never carry a backlog of early frames.
+    if (n < 1 && limit_period >= PERIOD_NS) {
+        debt_ns = owed > 0 ? owed - (int64_t)PERIOD_NS : -(int64_t)PERIOD_NS;
+        return 1;
+    }
     if (n < 0) n = 0;
     if (n > MAX_N) {
         debt_ns = 0;   // past the cap the game slows down rather than bursting later
@@ -210,6 +229,7 @@ static void calc_frame(Cpu *c) {
             rt_log("tick: fw+0x34c = %u before calc %d of a frame", speed_n, i + 1);
         unsigned phase = (i ? BANK_OPEN : 0) | (i + 1 < n ? DEFER_RENDER : 0);
         __atomic_store_n(&calc_phase, phase, __ATOMIC_RELEASE);
+        __atomic_add_fetch(&calc_id, 1, __ATOMIC_RELEASE);
         rt_call(c, calc, 1, fw);
     }
     __atomic_store_n(&calc_phase, 0, __ATOMIC_RELEASE);
@@ -232,20 +252,19 @@ static void calc_frame(Cpu *c) {
 // released. Finishing the graph on a draw-only frame (signal the event, wait for its queue) lost most of the 3D (about
 // 224 draws a frame instead of 1170); waiting without the signal hung; running the callback just before the next calc
 // instead of after the draw gave shadow flicker and ghosting in motion. Which list it was is in the first skips' log.
-int raiders_tick_dead_handle(void) {
-    if (!tick_on || !__atomic_load_n(&draw_only, __ATOMIC_ACQUIRE)) return 0;
+int raiders_tick_dead_handle(int *log) {
+    if (!tick_on || !__atomic_load_n(&draw_only, __ATOMIC_ACQUIRE) || plat_thread_id() != game_tid) return 0;
     __atomic_fetch_add(&dead_skips, 1, __ATOMIC_RELAXED);
     uint64_t total = __atomic_add_fetch(&dead_skips_total, 1, __ATOMIC_RELAXED);
-    if (total <= 8)
+    *log = total <= 8;
+    if (*log)
         rt_log("tick: a draw-only frame (procFrame %llu) skips a command list whose handle is no longer live (%llu so "
                "far); its guest frames follow", (unsigned long long)frame_no, (unsigned long long)total);
     return 1;
 }
 
-int raiders_tick_dead_handle_logged(void) { return __atomic_load_n(&dead_skips_total, __ATOMIC_RELAXED) <= 8; }
-
 // Called just before a fatal that a frame without a game step could cause (nvn_api_cmd.c, a dead command handle), so
-// the log says whether the failing frame was draw-only. Reads the game thread's fields without a lock: a hint only.
+// the log says whether the failing frame was draw-only. Atomic samples, not a single coherent snapshot.
 void raiders_tick_fatal_note(void) {
     if (!tick_on) return;
     rt_log("tick: at this fatal: procFrame %llu (%s, n %d), calc phase %#x, on %s thread; last calc in procFrame %llu, "
@@ -264,11 +283,13 @@ void raiders_tick_init(void) {
     forced = v && !strcmp(v, "once") ? 1 : n >= 2 ? (n > MAX_N ? MAX_N : n) : 0;
     const char *slow = cfg_get("TOTK_RAIDERS_TICK_SLOW");
     slow_ms = slow ? (uint32_t)strtoul(slow, NULL, 10) : 0;
+    uint64_t initial_period;
+    raiders_tick_period(&initial_period);
     uint64_t page = (uint64_t)(uintptr_t)rt_patch_page();
-    rt_register_host(page + 0x10, calc_frame);
-    rt_register_host(page + 0x20, node_flags);
-    rt_register_host(page + 0x30, job_flags);
-    rt_register_host(page + 0x40, post_draw_obj);
+    rt_register_host(page + 0x340, calc_frame);
+    rt_register_host(page + 0x350, node_flags);
+    rt_register_host(page + 0x360, job_flags);
+    rt_register_host(page + 0x370, post_draw_obj);
     if (forced) rt_log("tick: Raiders fixed tick on, %d calcs every frame (forced)%s", forced, slow_ms ? ", slow test" : "");
     else rt_log("tick: Raiders fixed tick on, catch-up to 60 calcs a second, at most %d a frame%s", MAX_N,
                 slow_ms ? ", slow test" : "");

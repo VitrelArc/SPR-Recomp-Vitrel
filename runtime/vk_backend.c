@@ -171,7 +171,7 @@ static void present_image(const tex_t *t, const int crop[4], uint64_t at_ns, uin
 enum { RI_SUBMIT, RI_PRESENT, RI_RELEASE, RI_WRITE_BACK };
 typedef struct {
     int kind, n, has_crop, crop[4];
-    uint64_t value, submit_no, at, queued, submitted_ticks;
+    uint64_t value, at, queued, submitted_ticks;
     uint64_t *h;
     const tex_t *tex;   // RI_RELEASE: a copy the item owns (the game may reuse the object's memory)
                         // RI_WRITE_BACK: at is the guest address, queued the size
@@ -187,7 +187,7 @@ static PlatMutex rl = PLAT_MUTEX_INIT;
 static PlatCond rcv = PLAT_COND_INIT;   // item queued, item taken, item done
 static ReplayItem rq[RQ_CAP];
 static int rq_head, rq_n, r_busy, r_started;
-static uint64_t r_presents_queued, r_presents_done, r_submit_done, game_frames;
+static uint64_t r_presents_queued, r_presents_done, game_frames;
 static uint64_t r_items_queued, r_items_done;   // every item, for replay_drain
 // Under rl: calls, calls that waited and the time waited per cause, since the last replay_log line and over the run.
 static uint64_t dr_calls[DR_N], dr_waits[DR_N], dr_ns[DR_N], dr_tcalls[DR_N], dr_twaits[DR_N], dr_tns[DR_N];
@@ -207,15 +207,6 @@ int vk_replay_async(void) {
 
 // The front end's view (nvn_api_core.c, nvn_api_cmd.c): replay is asynchronous only on this back end.
 int gfx_replay_async(void) { return gfx_backend() == &gfx_vulkan_backend && vk_replay_async(); }
-
-// The newest submit number (nvn_submit_count) whose replay is done: recording copies it used may be freed.
-uint64_t gfx_replayed_submits(void) {
-    if (!gfx_replay_async()) return nvn_submit_count();
-    plat_mutex_lock_shared(&rl);
-    uint64_t v = r_submit_done;
-    plat_mutex_unlock_shared(&rl);
-    return v;
-}
 
 static uint64_t submit_sync(const uint64_t *handles, int n, uint64_t submitted_ticks) {
     vk_sync_start();
@@ -242,6 +233,7 @@ static void replay_main(void *arg) {
             if (f != it.value)
                 rt_fatal("vk: replayed submission signalled %llu, queued as %llu", (unsigned long long)f,
                          (unsigned long long)it.value);
+            nvn_submit_release(it.h, it.n);
             free(it.h);
         } else if (it.kind == RI_WRITE_BACK) {
             vk_present_drain();
@@ -255,8 +247,7 @@ static void replay_main(void *arg) {
             present_image(it.tex, it.has_crop ? it.crop : NULL, it.at, it.queued, frame, it.value);
         }
         plat_mutex_lock(&rl);
-        if (it.kind == RI_SUBMIT) r_submit_done = it.submit_no;
-        else if (it.kind == RI_PRESENT) r_presents_done++;
+        if (it.kind == RI_PRESENT) r_presents_done++;
         r_items_done++;
         r_busy = 0;
         plat_cond_broadcast(&rcv);
@@ -423,12 +414,11 @@ static void vk_be_texture_release(const tex_t *t) {
     replay_enqueue(&it);
 }
 static void vk_be_program_release(const prog_t *p) { replay_drain(DR_PROG_RELEASE); vk_program_release(p); }
-// Asynchronous: the handles (nvn_submit_prepare_async ran under the front end's submit lock) are copied and queued;
+// Asynchronous: the handles (nvn_submit_prepare ran under the front end's submit lock) are copied and queued;
 // the value returned is the one the replay will signal.
-static uint64_t vk_be_submit(const uint64_t *handles, int n, uint64_t submitted_ticks) {
-    if (!gfx_replay_async()) return submit_sync(handles, n, submitted_ticks);
+static uint64_t vk_be_submit_async(const uint64_t *handles, int n, uint64_t submitted_ticks) {
     vk_sync_start();
-    ReplayItem it = {.kind = RI_SUBMIT, .n = n, .submit_no = nvn_submit_count(), .submitted_ticks = submitted_ticks};
+    ReplayItem it = {.kind = RI_SUBMIT, .n = n, .submitted_ticks = submitted_ticks};
     if (n > 0) {
         it.h = malloc(sizeof *it.h * (size_t)n);
         if (!it.h) rt_fatal("vk: out of memory (replay queue)");
@@ -647,7 +637,8 @@ const GfxBackend gfx_vulkan_backend = {
     .sampler_register = vk_be_sampler_register,
     .texture_release = vk_be_texture_release,
     .program_release = vk_be_program_release,
-    .submit = vk_be_submit,
+    .submit = submit_sync,
+    .submit_async = vk_be_submit_async,
     .fence_wait = vk_sync_fence_wait,
     .fence_done = vk_sync_fence_done,
     .present = vk_be_present,

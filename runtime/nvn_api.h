@@ -51,12 +51,12 @@ void nvn_guest_written(uint64_t addr, uint64_t size);      // the host or the ga
 // TOTK_TRACE=perf: MemoryPoolFlushMappedRange [0] and BufferFlushMappedRange [1] calls [0] and bytes [1] by the pool's
 // CPU class (0 CPU_CACHED, 1 CPU_UNCACHED, 2 other) since the previous call.
 void nvn_flush_stats(uint64_t out[2][3][2]);
-void nvn_submit_prepare(const uint64_t *handles, int n);   // weak no-op; the command-buffer slice reads deferred binds
-// Asynchronous replay: as nvn_submit_prepare, writing the handles to replay to out (a clone where a still queued
-// submission uses the same recording with other deferred binds)
-void nvn_submit_prepare_async(const uint64_t *handles, uint64_t *out, int n);
+// Translate opaque guest IDs to pinned replay pointers. Drop them after the last CPU replay read.
+void nvn_submit_prepare(const uint64_t *handles, uint64_t *out, int n);
+void nvn_submit_release(const uint64_t *records, int n);
+uint64_t nvn_record_acquire(uint64_t handle);   // inspect the immutable original, pair with nvn_submit_release
 int gfx_replay_async(void);                                // 1: the back end replays submissions on its own thread
-uint64_t gfx_replayed_submits(void);                       // newest submit number (nvn_submit_count) replayed
+
 #define NVN_HANDLE_TEX(h) ((int)((h) & 0xfffff))           // combined texture handle = texture id | sampler id << 20
 #define NVN_HANDLE_SAMP(h) ((int)(((h) >> 20) & 0xfff))
 extern GfxStats gfx_counters;                              // behind gfx_stats(); add with __atomic_fetch_add. frames:
@@ -74,7 +74,7 @@ int nvn_tex_live_at(const void *mem, tex_t *out);
 uint64_t nvn_tex_view_offset(const tex_t *t, const view_t *v);
 
 // ---- nvn_api_cmd.c, nvn_ext.c: command buffers and their replay contract
-// A command handle (what QueueSubmitCommands receives) points at a host copy of one recording: a flat sequence of
+// QueueSubmitCommands accepts opaque IDs. The backend receives pinned host copies: a flat sequence of
 // 8-byte-aligned records {op_hdr, payload}, OP_BEGIN first and OP_END last. Called recordings are inlined, so a copy
 // holds no OP_CALL or OP_JUMP. Texture pointers in payloads (p_set_rt, p_copy_b2t, p_copy_t2t, p_clear_tex) are
 // immutable host copies that live for the run, one per tex_t.serial. Deferred binds and pushes (payload src != 0)

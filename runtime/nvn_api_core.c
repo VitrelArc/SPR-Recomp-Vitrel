@@ -64,12 +64,12 @@ static void ov_memcpy(Cpu *c) {
 }
 HOST_OVERRIDE("memcpy", ov_memcpy);
 
-__attribute__((weak)) void nvn_submit_prepare(const uint64_t *handles, int n) { (void)handles, (void)n; }
-__attribute__((weak)) void nvn_submit_prepare_async(const uint64_t *handles, uint64_t *out, int n) {
-    memcpy(out, handles, sizeof *out * (size_t)n);
+__attribute__((weak)) void nvn_submit_prepare(const uint64_t *handles, uint64_t *out, int n) {
+    if (n) memcpy(out, handles, sizeof *out * (size_t)n);
 }
+__attribute__((weak)) void nvn_submit_release(const uint64_t *records, int n) { (void)records; (void)n; }
 __attribute__((weak)) int gfx_replay_async(void) { return 0; }
-__attribute__((weak)) uint64_t gfx_replayed_submits(void) { return nvn_submit_count(); }
+
 
 // ---------- pools: GPU window (section 3.1) and the address index
 static PlatMutex pool_lock = PLAT_MUTEX_INIT;   // guards gva and index
@@ -635,21 +635,18 @@ NVN_API(nvnQueueSubmitCommands) {
     perf_tl("submit-in", (uint64_t)n, 0);
     uint64_t no = __atomic_add_fetch(&lod_entered, 1, __ATOMIC_SEQ_CST);
     q->submits++;
-    uint64_t f;
-    if (gfx_replay_async()) {
-        // Prepare and queue under one lock: submit numbers follow queue order (gfx_replayed_submits).
-        static PlatMutex submit_lock = PLAT_MUTEX_INIT;
-        uint64_t local[32], *hs = n <= 32 ? local : malloc(sizeof *hs * (size_t)n);
-        if (!hs) rt_fatal("nvn: out of memory (submit of %d handles)", n);
-        plat_mutex_lock(&submit_lock);
-        nvn_submit_prepare_async(h, hs, n);
-        f = gfx_backend()->submit(hs, n, submitted);
-        plat_mutex_unlock(&submit_lock);
-        if (hs != local) free(hs);
-    } else {
-        nvn_submit_prepare(h, n);
-        f = gfx_backend()->submit(h, n, submitted);
-    }
+    // Async replay owns the pins until the worker finishes. Keep queue order and submit numbers aligned.
+    static PlatMutex submit_lock = PLAT_MUTEX_INIT;
+    int async = gfx_replay_async();
+    uint64_t local[32], *hs = n <= 32 ? local : malloc(sizeof *hs * (size_t)n);
+    if (!hs) rt_fatal("nvn: out of memory (submit of %d handles)", n);
+    if (async) plat_mutex_lock(&submit_lock);
+    nvn_submit_prepare(h, hs, n);
+    const GfxBackend *backend = gfx_backend();
+    uint64_t f = async ? backend->submit_async(hs, n, submitted) : backend->submit(hs, n, submitted);
+    if (async) plat_mutex_unlock(&submit_lock);
+    else nvn_submit_release(hs, n);
+    if (hs != local) free(hs);
     uint64_t prev = __atomic_load_n(&last_fence, __ATOMIC_RELAXED);
     while (f > prev && !__atomic_compare_exchange_n(&last_fence, &prev, f, 1, __ATOMIC_RELEASE, __ATOMIC_RELAXED)) {}
     __atomic_store_n(&lod_fence[no % LOD_RING], f, __ATOMIC_RELAXED);

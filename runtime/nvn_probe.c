@@ -478,7 +478,8 @@ static const float *as_f(const void *p) { return p; }
 
 static void parse_all(uint64_t h) {
     CHECK(h && nvn_handle_live(h), "the recording handle is live");
-    const op_hdr *o = nvn_op_first(h);
+    uint64_t record = nvn_record_acquire(h);
+    const op_hdr *o = nvn_op_first(record);
     CHECK(o->op == OP_BEGIN, "a recording starts with OP_BEGIN");
     uint64_t bytes = 0;
     int idx = 0, seen_state = 0, seen_tex = 0;
@@ -707,12 +708,26 @@ static void parse_all(uint64_t h) {
     }
     bytes += o->size;   // OP_END
     CHECK(idx == nexpect, "%d of %d ops parsed", idx, nexpect);
+    nvn_submit_release(&record, 1);
     CHECK(bytes == nvn_handle_bytes(h), "the copy holds %llu bytes, the walk %llu", (unsigned long long)nvn_handle_bytes(h),
           (unsigned long long)bytes);
     int missing = 0;
     for (uint32_t k = OP_SIGNAL_EVENT; k < OP_COUNT_; k++) missing += !kinds[k];
     CHECK(!missing, "%d op kinds were not recorded", missing);
     n_ops = OP_COUNT_ - OP_SIGNAL_EVENT;
+}
+
+// Reuse the recorder while another thread holds a pinned stream, as during a queued replay.
+typedef struct { uint64_t id; PlatEvent pinned, retired; int valid; } PinTest;
+
+static void inspect_retired(void *arg) {
+    PinTest *test = arg;
+    uint64_t record = nvn_record_acquire(test->id);
+    plat_event_set(&test->pinned);
+    plat_event_wait(&test->retired);
+    const op_hdr *first = nvn_op_first(record);
+    test->valid = !nvn_handle_live(test->id) && first->op == OP_BEGIN && nvn_op_next(first)->op == OP_BARRIER;
+    nvn_submit_release(&record, 1);
 }
 
 static void probe_commands(void) {
@@ -728,8 +743,9 @@ static void probe_commands(void) {
     CALL(nvnCommandBufferCallCommands, U(&cmd2), 1, U(&h));
     CALL(nvnCommandBufferBarrier, U(&cmd2), 2);
     uint64_t h2 = CALL(nvnCommandBufferEndRecording, U(&cmd2));
+    uint64_t record = nvn_record_acquire(h2);
     int n = 0, barriers = 0, inner = 0, forbidden = 0;
-    for (const op_hdr *o = nvn_op_first(h2); o->op != OP_END; o = nvn_op_next(o)) {
+    for (const op_hdr *o = nvn_op_first(record); o->op != OP_END; o = nvn_op_next(o)) {
         forbidden += o->op == OP_CALL || o->op == OP_JUMP;
         if (o->op != OP_BEGIN) n++;
         if (o->op == OP_BARRIER) barriers++;
@@ -737,11 +753,39 @@ static void probe_commands(void) {
     }
     CHECK(!forbidden && n == nexpect + 2 && barriers == 3 && inner == nexpect + 3, "CallCommands inlined: %d ops (expected %d), %d barriers",
           n, nexpect + 2, barriers);
-    CHECK(nvn_op_first(h2)->op == OP_BEGIN && nvn_op_next(nvn_op_first(h2))->op == OP_BARRIER, "the first op before the call stays first");
+    CHECK(nvn_op_first(record)->op == OP_BEGIN && nvn_op_next(nvn_op_first(record))->op == OP_BARRIER, "the first op before the call stays first");
 
-    // adding the control memory again retires the recordings made in it
+    nvn_submit_release(&record, 1);
+    PinTest test = {.id = h2};
+    plat_event_init(&test.pinned, 0, 0);
+    plat_event_init(&test.retired, 0, 0);
+    PlatThread *reader = plat_thread_new(inspect_retired, &test, "record pin test");
+    CHECK(reader, "start recording reader");
+    if (reader) plat_event_wait(&test.pinned);
     CALL(nvnCommandBufferAddControlMemory, U(&cmd2), U(ctlmem2), 0x1000);
-    CHECK(!nvn_handle_live(h2) && nvn_handle_live(h), "reusing control memory retires only the handles recorded in it");
+    CHECK(!nvn_handle_live(h2) && nvn_handle_live(h), "reusing control memory retires only its own handles");
+
+    uint64_t texture = 11, prepared[2];
+    CALL(nvnCommandBufferBeginRecording, U(&cmd2));
+    CALL(nvnCommandBufferBindTexturesDeferred, U(&cmd2), NVN_SHADER_STAGE_VERTEX, 0, 1, U(&texture));
+    uint64_t id = CALL(nvnCommandBufferEndRecording, U(&cmd2));
+    CHECK(id != h2 && !nvn_handle_live(h2), "retired IDs do not alias the replacement");
+    if (reader) {
+        plat_event_set(&test.retired);
+        plat_thread_join(reader);
+        CHECK(test.valid, "a pinned recording survives retirement on another thread");
+    }
+    for (int i = 0; i < 2; i++) {
+        texture++;
+        nvn_submit_prepare(&id, &prepared[i], 1);
+    }
+    CALL(nvnCommandBufferAddControlMemory, U(&cmd2), U(ctlmem2), 0x1000);
+    for (int i = 0; i < 2; i++) {
+        const op_hdr *op = nvn_op_next(nvn_op_first(prepared[i]));
+        const p_bind_handles *bind = nvn_op_payload(op);
+        CHECK(op->op == OP_BIND_TEX && bind->h[0] == 12u + i, "submit %d kept its own deferred binding", i);
+    }
+    nvn_submit_release(prepared, 2);
     CALL(nvnCommandBufferFinalize, U(&cmd2));
     n_objects += 5;
 }

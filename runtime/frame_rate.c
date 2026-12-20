@@ -119,6 +119,7 @@ static void blur_frames(Cpu *c) {
 }
 
 void frame_step_init(void) {
+    if (raiders_tick_active()) return;
     int fps60 = rt_patch_set("fps60"), realtime = rt_patch_set("realtime"), cloth = rt_patch_set("cloth");
     if (realtime < 0) {
         no_table = 1;
@@ -222,6 +223,7 @@ uint64_t frame_step_cap_ns(void) {
 // The frame rate the limit gives, for the performance overlay: the setting, the monitor's rate for "display", 0 for unlimited, 60 at
 // most without the real-time step; 0 before the first frame read the setting.
 double frame_step_limit_hz(void) {
+    if (raiders_tick_active()) return raiders_tick_limit_hz();
     int hz = limit_hz;
     if (hz < 0) return 0;   // not read yet, or unlimited: the overlay shows no limit
     double r = hz ? hz : gfx_window_refresh_hz();
@@ -288,7 +290,7 @@ static void speed_report(uint64_t now, double step, int interval) {
         memcpy(last_pos, p, sizeof p);
         last_pos_ns = now;
     }
-    if (step_word)
+    if (step_word || raiders_tick_active())
         rt_log("fps: %llu frames in %.3f s (%.1f fps), %.3f s game stepped, speed %.3f; interval 1/2/3+ %llu/%llu/%llu%s",
                (unsigned long long)win_frames, wall, (double)win_frames / wall, win_game, win_game / wall,
                (unsigned long long)win_hist[1], (unsigned long long)win_hist[2], (unsigned long long)win_hist[3], pos);
@@ -331,7 +333,7 @@ static void world_clock(double game) {
 }
 
 void frame_step_present(uint64_t display_ns, int interval) {
-    frame_limit_live();
+    if (!raiders_tick_active()) frame_limit_live();
     double step = 0, dt = last_ns ? (double)(display_ns - last_ns) * 1e-9 : 0;
     if (step_word && fixed_step) {
         step = STEP_FIRST_S;   // the patch page keeps the 1/60 s frame_step_init stored
@@ -352,8 +354,18 @@ void frame_step_present(uint64_t display_ns, int interval) {
     // The game clock of untimed script lines: what the game stepped this frame, the patch page's step with the
     // real-time step (kept through a reset), whole vsyncs without it.
     double game = step_word ? step_now : (interval > 0 ? interval : 1) / 60.0;
-    atomic_store_explicit(&game_us, atomic_load_explicit(&game_us, memory_order_relaxed) + (uint64_t)(game * 1e6 + 0.5),
-                          memory_order_relaxed);
+    // Derive the cumulative clock from the step count. Round up once so converting back to
+    // ticks never loses a step, even when a frame ran two or four calcs.
+    uint64_t calc = raiders_tick_calc_id();
+    uint64_t before = atomic_load_explicit(&game_us, memory_order_relaxed);
+    uint64_t after;
+    if (calc != UINT64_MAX) {
+        after = (calc * 1000000 + 59) / 60;
+        game = step = (double)(after - before) / 1e6;
+    } else {
+        after = before + (uint64_t)(game * 1e6 + 0.5);
+    }
+    atomic_store_explicit(&game_us, after, memory_order_relaxed);
     world_clock(game);
     if (rt_trace & RT_TRACE_PERF) speed_report(display_ns, step, interval);
 }

@@ -10,16 +10,12 @@
 
 // The raw path has its own lock. A camera update never waits on SDL pad polling.
 static PlatMutex sample_lock = PLAT_MUTEX_INIT;
-static uint64_t orbit_camera, orbit_present;
+static uint64_t orbit_camera, orbit_ns;
 static int orbit_cursor;
 static int zl_held;
 
 int input_raiders_available(void) {
     return rt_patch_enabled(rt_patch_set("raidersmouse"));
-}
-
-static uint64_t present_count(void) {
-    return __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED);
 }
 
 static int set_orbit_cursor(int active) {
@@ -28,8 +24,8 @@ static int set_orbit_cursor(int active) {
 
 static int orbit_expired(void) {
     // Native pause screens can stop player updates while HID and presentation
-    // continue. This watchdog releases ownership. It never scales motion.
-    return orbit_camera && present_count() - orbit_present > 4;
+    // continue. Keep the original five 60 Hz frames of grace regardless of presentation rate.
+    return orbit_camera && plat_now_ns() - orbit_ns >= 83333333ull;
 }
 
 int input_raiders_owns_cursor(void) {
@@ -62,7 +58,7 @@ int input_raiders_orbit(uint64_t camera, float degrees[2]) {
         camera = 0;
     int continuous = camera && orbit_camera == camera && !orbit_expired();
     orbit_camera = camera;
-    orbit_present = present_count();
+    orbit_ns = plat_now_ns();
     int changed = set_orbit_cursor(camera != 0);
     ikb_mouse_take(&dx, &dy);
     int active = continuous && !input_blocks_mouse() && ikb_foreground() && ikb_captured();

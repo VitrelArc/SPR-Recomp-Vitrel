@@ -106,7 +106,10 @@ static int run_case(const char *name, uint8_t *memory, void *command_control, ui
     uint64_t commands = CALL(nvnCommandBufferEndRecording, U(&command));
     checks++;
     if (!commands) { printf("probe-vkpool: FAIL %s: no recording\n", name); failures++; return 0; }
-    uint64_t fence = backend->submit(&commands, 1, rt_ticks());
+    uint64_t record;
+    nvn_submit_prepare(&commands, &record, 1);
+    uint64_t fence = backend->submit(&record, 1, rt_ticks());
+    nvn_submit_release(&record, 1);
     checks++;
     if (!backend->fence_wait(fence, UINT64_C(10000000000))) {
         printf("probe-vkpool: FAIL %s: fence did not complete\n", name); failures++; return 0;

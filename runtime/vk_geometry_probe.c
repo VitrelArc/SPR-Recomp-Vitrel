@@ -170,7 +170,10 @@ static int gp_read_gpu(uint64_t address, void *out, uint64_t size) {
 static int gp_submit(void) {
     uint64_t commands = GP_CALL(nvnCommandBufferEndRecording, GP_U(&gp_command));
     if (!commands) return 0;
-    uint64_t fence = gfx_vulkan_backend.submit(&commands, 1, rt_ticks());
+    uint64_t record;
+    nvn_submit_prepare(&commands, &record, 1);
+    uint64_t fence = gfx_vulkan_backend.submit(&record, 1, rt_ticks());
+    nvn_submit_release(&record, 1);
     if (!gfx_vulkan_backend.fence_wait(fence, UINT64_C(10000000000))) return 0;
     gfx_vulkan_backend.finish(); // recorder and completion ownership are idle before main-thread texture/readback work
     gfx_vulkan_backend.cpu_synced(fence);
