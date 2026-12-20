@@ -3,16 +3,15 @@
 // Raiders steps its logic a fixed 1/60 s per frame, so below 60 fps the game
 // runs slow. Lengthening the step breaks its per-frame physics (docs/raiders-plan.md, "Game speed below 60 fps"), so
 // this runs the step itself more than once per shown frame instead. recomp/raiders_timing.py (set raiderstick) points
-// the sead procFrame's calc call, vt[0xf0] of the framework, at patch page +0x10; calc_frame below is that call. It runs
+// the sead procFrame's calc call, vt[0xf0] of the framework, at patch page +0x340; calc_frame below is that call. It runs
 // the game's own vt[0xf0] n times, then procFrame waits and draws once as before.
 //
 // TOTK_RAIDERS_TICK (read once at start; the patch set switch is the same key, so unset or 0 leaves the original code):
-//   0 / unset  off
+//   0 / unset  off (also off, false, no)
 //   2, 3, 4    forced: n calcs every frame (a test: at 30 fps, 2 gives 60 calcs a second)
 //   once       the hook with one calc a frame: the baseline for TOTK_RAIDERS_TICK_SLOW comparisons
-//   1 / auto   catch-up: n = the whole 1/60 s periods the frames are behind, rounded, at most 4, so 60 calcs a second
-//              at any frame rate; above 60 fps some frames get n = 0 (draw-only, below). A frame gap over 0.25 s
-//              (loading) forgets the debt instead of catching it up
+//   1 / auto   catch-up: target 60 calcs a second, at most 4 per frame. Above 60 fps some frames get n = 0
+//              (draw-only, below). Resume with a single step after an isolated stall or a pair of slow frames.
 // TOTK_RAIDERS_TICK_SLOW=<ms>: test only, sleeps that long before the calcs of every frame, so an unattended run can
 // see a game that cannot hold 60 (17 gives about 30 fps). Every 5 s a `tick:` line gives calcs and frames per second
 // and the n histogram.
@@ -47,8 +46,9 @@
 #include "platform/platform.h"
 
 #define PERIOD_NS 16666667ull   // one 60 Hz tick
-#define GAP_NS 250000000ull     // longer frames are a load or a pause: no catch-up
 #define MAX_N 4
+#define STALL_NS 50000000ull    // three ticks, below the observed 71 ms loading stalls
+#define GAP_NS 250000000ull     // longer gaps are pauses even at sustained low frame rates
 #define REPORT_NS 5000000000ull
 
 // On 65536 the MethodTree brackets the sequencer with render setup and finalization. Open the command
@@ -159,13 +159,24 @@ double raiders_tick_limit_hz(void) {
 }
 
 static int frame_calcs(uint64_t now) {
+    static unsigned slow_frames;
     if (forced) return forced;
-    if (!last_ns || now - last_ns > GAP_NS) {
+    uint64_t elapsed = now - last_ns;
+    // Loading can stall twice in succession (219 ms then 72 ms). Avoid a burst on either
+    // frame, but restore normal catch-up from the third slow frame at sustained low FPS.
+    int reset = !last_ns || elapsed > GAP_NS;
+    // Count near-threshold frames too, so jitter around 20 FPS cannot repeatedly restart the guard.
+    if (reset || elapsed < 40000000ull) slow_frames = 0;
+    else if (slow_frames < 2) {
+        slow_frames++;
+        reset = elapsed >= STALL_NS;
+    }
+    if (reset) {
         gap_frame = frame_no;
         debt_ns = 0;
         return 1;
     }
-    int64_t owed = debt_ns + (int64_t)(now - last_ns);
+    int64_t owed = debt_ns + (int64_t)elapsed;
     // Rounded: 30 fps gives 2 every frame, not 1,2,2,... Above 60 fps it gives 0 on some frames: a frame that renders
     // the current state again (calc_frame).
     int64_t n = (owed + (int64_t)PERIOD_NS / 2) / (int64_t)PERIOD_NS;
@@ -268,7 +279,7 @@ int raiders_tick_dead_handle(int *log) {
 void raiders_tick_fatal_note(void) {
     if (!tick_on) return;
     rt_log("tick: at this fatal: procFrame %llu (%s, n %d), calc phase %#x, on %s thread; last calc in procFrame %llu, "
-           "%llu calcs in all; last frame gap over 0.25 s at procFrame %llu; mode %s, frame limit %d",
+           "%llu calcs in all; last tick reset at procFrame %llu; mode %s, frame limit %d",
            (unsigned long long)frame_no, __atomic_load_n(&draw_only, __ATOMIC_ACQUIRE) ? "draw-only" : "with calcs",
            frame_n, __atomic_load_n(&calc_phase, __ATOMIC_ACQUIRE), plat_thread_id() == game_tid ? "the game" : "another",
            (unsigned long long)last_calc_frame, (unsigned long long)calc_total, (unsigned long long)gap_frame,
