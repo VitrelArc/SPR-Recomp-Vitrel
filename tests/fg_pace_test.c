@@ -47,6 +47,34 @@ int main(void) {
     CHECK(!fg_pace_over_refresh(16666667, 120.0));         // 60 fps on 120 Hz
     CHECK(fg_pace_over_refresh(16666667, 0.0));            // unknown refresh counts as 60 Hz
     CHECK(!fg_pace_over_refresh(33333333, 0.0));
+    // vsync (FIFO): 2x when the refresh is at least 2.1 times the game's rate
+    CHECK(fg_pace_fifo_ok(16666667, 360.0));               // 60 fps on 360 Hz (this project's display)
+    CHECK(fg_pace_fifo_ok(16666667, 144.0));               // 60 fps on 144 Hz
+    CHECK(fg_pace_fifo_ok(16666667, 126.0));               // the line: 2.1 x 60
+    CHECK(!fg_pace_fifo_ok(16666667, 120.0));              // 60 fps on 120 Hz: refused
+    CHECK(!fg_pace_fifo_ok(16666667, 60.0));               // 60 fps on 60 Hz: refused (upstream's reason)
+    CHECK(fg_pace_fifo_ok(33333333, 120.0));               // 30 fps on 120 Hz: 63 Hz needed
+    CHECK(!fg_pace_fifo_ok(33333333, 60.0));               // 30 fps on 60 Hz: refused
+    CHECK(fg_pace_fifo_ok(0, 360.0));                      // no interval yet counts as 60 fps
+    CHECK(!fg_pace_fifo_ok(0, 120.0));
+    CHECK(!fg_pace_fifo_ok(16666667, 0.0));                // unknown refresh counts as 60 Hz
+    CHECK(fg_pace_fifo_ok(40 * MS, 0.0));                  // 25 fps fits 60 Hz
+    CHECK(fg_pace_fifo_ok(4 * MS, 525.0) && !fg_pace_fifo_ok(4 * MS, 524.0));   // 250 fps, the interval's floor
+    // spacing buckets: 0.1 ms wide around interval / 2, both sides, the last one taking the rest
+    CHECK(fg_pace_dev_bucket(8333333, 16666667) == 0);
+    CHECK(fg_pace_dev_bucket(8333333 + 150000, 16666667) == 1);
+    CHECK(fg_pace_dev_bucket(8333333 - 2050000, 16666667) == 20);
+    CHECK(fg_pace_dev_bucket(8333333 + 500 * MS, 16666667) == FG_DEV_BUCKETS - 1);
+    // the percentile: the upper edge of the bucket it falls in
+    uint32_t hist[FG_DEV_BUCKETS] = {0};
+    CHECK(fg_pace_dev_pct(hist, 99.0) == 0);               // nothing counted
+    hist[0] = 99, hist[30] = 1;                            // 99 gaps within 0.1 ms, one 3 ms off
+    CHECK(fg_pace_dev_pct(hist, 99.0) == 1 * FG_DEV_STEP);
+    CHECK(fg_pace_dev_pct(hist, 100.0) == 31 * FG_DEV_STEP);
+    hist[0] = 98, hist[30] = 2;                            // two in a hundred off: p99 is the 3 ms one
+    CHECK(fg_pace_dev_pct(hist, 99.0) == 31 * FG_DEV_STEP);
+    hist[0] = 0, hist[30] = 0, hist[FG_DEV_BUCKETS - 1] = 5;
+    CHECK(fg_pace_dev_pct(hist, 99.0) == FG_DEV_BUCKETS * FG_DEV_STEP);
     printf("fg_pace: %d checks, %d failures\n", checks, fails);
     return fails != 0;
 }
