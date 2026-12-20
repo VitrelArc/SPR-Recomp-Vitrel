@@ -213,6 +213,22 @@ Each one cost a session; they are listed so the next one does not repeat the sea
   input sample; the world clock (`--seconds`, timed script lines) still counts presented frames, not calcs; audio
   crackling has been reported in long sessions with the tick on and an uncapped frame rate, not yet narrowed down to
   either; checked on the title scene and in play sessions at about 27 and 60 fps, not across every mission.
+- **Frame rate above 60 with the fixed tick (experimental).** With `raiders_tick` on, the present pacer follows
+  `fps_limit` (`TOTK_FPS_LIMIT`: 30 to 360, `display` or `unlimited`, live) instead of the game's 60 Hz interval
+  (`nvn_api_obj.c` `present_period` asks `raiders_tick_period`). `auto` keeps 60 calcs a second at any limit: above 60
+  some frames are draw-only, running the calc with only the game sequencer delegate skipped, so render setup, jobs and
+  finalization redraw the current state; the draw hand-off then skips the post-draw game callback (one more load site,
+  `0x34e9004` on 65536, fingerprinted with the other render routines), which shares a job graph and a state word with
+  the sequencer. `once` with `unlimited` runs one calc per frame at any rate: a benchmark, the game runs fast. A
+  draw-only frame that meets a command list the game is still re-recording goes without that list instead of failing
+  on its released handle (counted as `dead command handles skipped` in the `tick:` line; the first eight are logged
+  with the handle's history); anywhere else a dead handle stays fatal, and the fatal now names when and by which caller
+  the handle was released. Known issues: loading-screen icons can flash as solid squares above 60 fps (a limit of 60
+  avoids it); one crash while loading into a mission (a released command handle in `CallCommands`) was seen before the
+  fallback above, its cause not confirmed, and none in about an hour of play since; the world clock (`--seconds`) and
+  `frame_rate.c`'s `fps:` lines run fast or read wrong when uncapped; audio crackling has been reported uncapped; the
+  performance overlay's *Frame limit* row shows the game's 60 instead of the tick's limit; above about 190 fps the
+  render thread's replay (NVN to Vulkan) is the limit.
 - **Mods** (`mods` next to `romfs-index.bin`, or `TOTK_MODS`; 0 turns them off): `romfs.c` `mods_load` adds each
   `mods/<mod>/romfs` to the RomFS overlays without a manifest; of two mods' files, the later folder name wins.
 
