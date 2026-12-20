@@ -203,16 +203,23 @@ Each one cost a session; they are listed so the next one does not repeat the sea
   physics: at 30 the held jump rises about twice as high, its gravity being per frame, and shots fly too far. A fix has
   to run the game's logic at 60 steps a second, not lengthen the step. `raiders_tick` (`TOTK_RAIDERS_TICK`) does that:
   `recomp/raiders_timing.py` (set `raiderstick`) points the calc call of sead's procFrame (vt[0xf0] of the framework)
-  at a host function, and `runtime/raiders_tick.c` runs the game's own calc there. `auto` runs as many calcs as keep 60
-  a second (at most 4 per shown frame, the debt forgotten after a 0.25 s gap such as a load); `2` to `4` force that many
-  every frame; `once` runs one through the hook (the baseline for comparisons). Render setup runs on the first calc of
-  a frame and render jobs and finalization on the last, so a frame with several calcs still draws one consistent
-  picture. `TOTK_RAIDERS_TICK_SLOW=<ms>` sleeps before every frame's calcs, to test low frame rates unattended. A
+  at a host function (patch page `+0x340..+0x38f`), and `runtime/raiders_tick.c` runs the game's own calc there. `auto`
+  runs as many calcs as keep 60 a second (at most 4 per shown frame; isolated or paired loading stalls of 50 ms or more
+  resume with 1 step while sustained low frame rates catch up from the third slow frame, and gaps over 0.25 s drop debt);
+  `2` to `4` force that many every frame; `once` runs one through the hook (the baseline for comparisons); `0`, `off`,
+  `false` or `no` disable the patch set. Render setup runs on the first calc of a frame and render jobs and finalization
+  on the last, so a frame with several calcs still draws one consistent picture. In automatic catch-up (`n >= 2`), a
+  hook on `WaitEvent(fw+0x1e8)` (`0x31b8ec8`, fingerprinted on `0x31b8eb0`) consumes the prior present event (and drains
+  async replay when enabled) before calc 2 so the second calc does not overwrite uniform ring data still needed by the
+  prior frame; forced test modes keep the original order because `TOTK_RAIDERS_TICK=2` hung at boot (`procFrame 17`) with
+  the early wait. `TOTK_RAIDERS_TICK_SLOW=<ms>` sleeps before every frame's calcs, to test low frame rates unattended. A
   `tick:` line every 5 s gives calcs and frames per second. The routines are found by fingerprint on 65536; an update
   that changes them leaves the hook off (a line in the gen log). Known issues: the extra calcs of a frame read the same
-  input sample; the world clock (`--seconds`, timed script lines) still counts presented frames, not calcs; audio
-  crackling has been reported in long sessions with the tick on and an uncapped frame rate, not yet narrowed down to
-  either; checked on the title scene and in play sessions at about 27 and 60 fps, not across every mission.
+  input sample; forced `2` steps a frame skips the early present wait due to the boot hang (cause open); slight
+  loading-screen flicker can still occur occasionally (severely reduced by the stall guard and early present sync, with
+  no loading-icon flicker seen in a 35.5-minute play test); audio crackling has been reported in long uncapped sessions;
+  squid-form ground ink checks (moving slowly on inked ground or staying fast off inked ground) and severe performance
+  degradation past floor 2 in raid stages are under investigation.
 - **Frame rate above 60 with the fixed tick (experimental).** With `raiders_tick` on, the present pacer follows
   `fps_limit` (`TOTK_FPS_LIMIT`: 30 to 360, `display` or `unlimited`, live) instead of the game's 60 Hz interval
   (`nvn_api_obj.c` `present_period` asks `raiders_tick_period`). `auto` keeps 60 calcs a second at any limit: above 60
@@ -223,12 +230,13 @@ Each one cost a session; they are listed so the next one does not repeat the sea
   draw-only frame that meets a command list the game is still re-recording goes without that list instead of failing
   on its released handle (counted as `dead command handles skipped` in the `tick:` line; the first eight are logged
   with the handle's history); anywhere else a dead handle stays fatal, and the fatal now names when and by which caller
-  the handle was released. Known issues: loading-screen icons can flash as solid squares above 60 fps (a limit of 60
-  avoids it); one crash while loading into a mission (a released command handle in `CallCommands`) was seen before the
-  fallback above, its cause not confirmed, and none in about an hour of play since; the world clock (`--seconds`) and
-  `frame_rate.c`'s `fps:` lines run fast or read wrong when uncapped; audio crackling has been reported uncapped; the
-  performance overlay's *Frame limit* row shows the game's 60 instead of the tick's limit; above about 190 fps the
-  render thread's replay (NVN to Vulkan) is the limit.
+  the handle was released. NVN recordings are now reference-counted through replay so `AddControlMemory` cannot free a
+  submitted recording in flight, and `frame_rate.c`'s world clock, `fps:` reporting, `raiders_mouse.c`'s orbit timeout,
+  and the performance overlay's frame-limit query all follow the Raiders tick. Known issues: loading-screen icons have
+  been reported to flash as solid squares above 60 fps in earlier builds (not seen in the latest 35.5-minute uncapped
+  session, still unconfirmed fully resolved); slight loading-screen flicker can still occur occasionally; audio
+  crackling has been reported uncapped; squid-form ground ink checks and raid-stage floor 3+ slowdowns are under
+  investigation; above about 190 fps the render thread's replay (NVN to Vulkan) is the limit.
 - **Mods** (`mods` next to `romfs-index.bin`, or `TOTK_MODS`; 0 turns them off): `romfs.c` `mods_load` adds each
   `mods/<mod>/romfs` to the RomFS overlays without a manifest; of two mods' files, the later folder name wins.
 
