@@ -1,8 +1,14 @@
 # SPR Recomp
 
-This is a fork from the main repo, I keep up with new upstream versions, Its updated with my own Clauded up changes, I don't review them, as I'm not a dev that would understand them. So its on you, to get you(or your clanker), to review the changes.
+This is a fork from the main repo, I keep up with new upstream versions, Its updated with my own Clauded up changes, I don't/can't review them myself, as I'm not a dev that would understand them. So its on you, to get you(or your clanker), to review the changes.
 
 Consider that a warning/AI slop disclaimer. 
+
+
+## This repo has changes that work slightly and or maybe work, there are no releases because it and its changes are not in a releasable/playable state.
+
+Its merely a repo I use to upload changes so I don't lose data, you are free to use my changes in your fork.
+
 
 I currently test with:
 Windows 11
@@ -15,13 +21,20 @@ Framegen on, With built in Lossless Scaling type
 (FSR, DLSS, XeSS optiscaler version are all planned additions for my fork) 
 Uncapped Framerate
 
+
+
 Only AMD testing, I have no idea how or if Nvidia cards would run with these changes.
+
+
 
 I try to thoroughly test them with 30+ minute tests with stage loading, movement, graphical comparisons, and combat in (most) level types. 
 There are still issues mostly slightly graphical and the time I did spend playing was pretty stable with one or two full crashes.
 
 
+
 Claude's summary of our changes.
+
+
 
 Everything below is on top of upstream 0.3.1 and experimental. A fresh Splatoon Raiders setup now runs with automatic
 game speed correction at your monitor's refresh rate (`raiders_tick = auto`, `fps_limit = display`) and 2x frame
