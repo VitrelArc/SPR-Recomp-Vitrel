@@ -201,6 +201,30 @@ static void zombie_sweep(uint64_t replayed) {   // copy_lock held
     }
 }
 
+// The last released handles, so a dead handle's fatal says when it was recorded and released, and
+// by which AddControlMemory caller (submission counts). copy_lock guards it.
+#define RELEASED_RING 4096
+static struct { uint64_t handle, made_at, released_at, lr; } released[RELEASED_RING];
+static uint32_t released_next;
+
+static void released_note(uint64_t handle) {
+    plat_mutex_lock_shared(&copy_lock);
+    for (uint32_t i = 0; i < RELEASED_RING; i++) {
+        uint32_t k = (released_next - 1 - i) % RELEASED_RING;
+        if (released[k].handle != handle) continue;
+        char d[160];
+        rt_log("nvn: handle %#llx was recorded at submission %llu and released at %llu by AddControlMemory from %s; "
+               "now %llu", (unsigned long long)handle, (unsigned long long)released[k].made_at,
+               (unsigned long long)released[k].released_at, rt_guest_name(released[k].lr, d, sizeof d),
+               (unsigned long long)nsubmits);
+        plat_mutex_unlock_shared(&copy_lock);
+        return;
+    }
+    rt_log("nvn: handle %#llx is not among the last %u released (now submission %llu)", (unsigned long long)handle,
+           RELEASED_RING, (unsigned long long)nsubmits);
+    plat_mutex_unlock_shared(&copy_lock);
+}
+
 static copy_prefix *copy_find(uint64_t handle) {   // copy_lock held
     return nvn_hm_get(&copy_live, &handle);
 }
@@ -221,14 +245,21 @@ uint64_t nvn_handle_bytes(uint64_t handle) {
 }
 
 // Marks a live copy used by submission now; its size from OP_BEGIN to OP_END inclusive.
-static uint64_t copy_touch(uint64_t handle, uint64_t now, const char *what) {
+// c: the guest call (NULL at submit), so a dead handle's fatal shows the guest frames that used it.
+static uint64_t copy_touch(Cpu *c, uint64_t handle, uint64_t now, const char *what) {
     plat_mutex_lock_shared(&copy_lock);
     copy_prefix *pf = copy_find(handle);
     uint64_t bytes = 0;
     if (pf) __atomic_store_n(&pf->used_at, now, __ATOMIC_RELAXED), bytes = pf->bytes;
     plat_mutex_unlock_shared(&copy_lock);
-    if (!pf) rt_fatal("nvn: %s: command handle %#llx is not a live recording (released or never recorded)", what,
-                      (unsigned long long)handle);
+    if (!pf) {
+        released_note(handle);
+        raiders_tick_fatal_note();   // the Raiders tick's frame state
+        if (c) rt_fatal_guest(c, "nvn: %s: command handle %#llx is not a live recording (released or never recorded)",
+                              what, (unsigned long long)handle);
+        rt_fatal("nvn: %s: command handle %#llx is not a live recording (released or never recorded)", what,
+                 (unsigned long long)handle);
+    }
     return bytes;
 }
 
@@ -283,7 +314,7 @@ static void copy_add(uintptr_t lo, uintptr_t hi, uint8_t *copy) {
 }
 
 // Adding control memory again retires every recording copy made in it (the driver's handle lived there).
-static void release_copies(uintptr_t lo, uintptr_t hi) {
+static void release_copies(uintptr_t lo, uintptr_t hi, uint64_t lr) {
     if (hi <= lo) return;
     uint64_t replayed = gfx_replayed_submits();
     plat_mutex_lock(&copy_lock);
@@ -297,6 +328,7 @@ static void release_copies(uintptr_t lo, uintptr_t hi) {
             uint64_t handle = (uintptr_t)k->copy;
             copy_prefix *pf = (copy_prefix *)k->copy - 1;
             nvn_hm_del(&copy_live, &handle);
+            released[released_next++ % RELEASED_RING] = (typeof(released[0])){handle, pf->made_at, nsubmits, lr};
             ncopies--;
             copy_bytes -= pf->bytes;
             pf->magic = 0;
@@ -370,7 +402,7 @@ NVN_API(nvnCommandBufferAddControlMemory) {
     cmd_t *o = cmd_of(c);
     void *m = arg_p(c, 1);
     size_t n = arg_x(c, 2);
-    release_copies((uintptr_t)m, (uintptr_t)m + n);
+    release_copies((uintptr_t)m, (uintptr_t)m + n, c->x[30]);
     o->ctl = m;
     o->ctl_size = n;
     o->ctl_used = 0;
@@ -423,9 +455,9 @@ NVN_API(nvnCommandBufferIsRecording) { ret_x(c, cmd_of(c)->recording != 0); }
 // so a handle may be gone by the time the caller is submitted. Deferred binds stay deferred. A copy is OP_BEGIN, its
 // records and OP_END (flatten_recording checked them), so the records go over as one block; usage grows by the same
 // bytes as record by record.
-static void inline_recording(cmd_t *o, uint64_t handle, const char *what) {
+static void inline_recording(Cpu *c, cmd_t *o, uint64_t handle, const char *what) {
     if (!handle) rt_fatal("nvn: %s with a null handle", what);
-    uint64_t bytes = copy_touch(handle, __atomic_load_n(&nsubmits, __ATOMIC_RELAXED), what);
+    uint64_t bytes = copy_touch(c, handle, __atomic_load_n(&nsubmits, __ATOMIC_RELAXED), what);
     if (bytes <= 16) return;
     size_t body = (size_t)bytes - 16;
     cmd_reserve(o, body);
@@ -440,13 +472,13 @@ NVN_API(nvnCommandBufferCallCommands) {
     cmd_t *o = cmd_of(c);
     int n = (int)arg_x(c, 1);
     const uint64_t *h = arg_p(c, 2);
-    for (int i = 0; i < n; i++) inline_recording(o, h[i], "CallCommands");
+    for (int i = 0; i < n; i++) inline_recording(c, o, h[i], "CallCommands");
 }
 NVN_API(nvnCommandBufferCopyCommands) {
     cmd_t *o = cmd_of(c);
     int n = (int)arg_x(c, 1);
     const uint64_t *h = arg_p(c, 2);
-    for (int i = 0; i < n; i++) inline_recording(o, h[i], "CopyCommands");
+    for (int i = 0; i < n; i++) inline_recording(c, o, h[i], "CopyCommands");
 }
 
 // ---------- CommandBuffer: commands with CPU-visible results (performed by the back end in GPU order)
@@ -1039,7 +1071,7 @@ void nvn_submit_prepare(const uint64_t *handles, int n) {
     nvn_mode_trace(NVN_MODE_PREPARE, 0, 0, (uint32_t)n, now);
     for (int i = 0; i < n; i++) {
         uint64_t handle = handles[i];
-        copy_touch(handle, now, "QueueSubmitCommands");
+        copy_touch(NULL, handle, now, "QueueSubmitCommands");
         nvn_mode_trace(NVN_MODE_HANDLE, 0, handle, (uint32_t)i, now);
     }
     wait_submission(handles, n);

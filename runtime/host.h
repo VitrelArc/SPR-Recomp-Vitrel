@@ -315,6 +315,7 @@ uint64_t rt_raiders_pitch_map(void);                        // address resolved 
 void raiders_camera_init(void);
 void raiders_tick_init(void);                              // raiders_tick.c, before hostfn_seal
 int raiders_tick_period(uint64_t *ns);                     // with the tick on, 1 and the frame limit's period
+void raiders_tick_fatal_note(void);                        // logs the tick's frame state before a fatal (no-op off)
 void dkb_camera_init(void);                                // camera patch callbacks, before hostfn_seal
 void frame_step_init(void);                                // after rt_patches_init: the real-time step's first value
 int frame_step_realtime(void);                             // the real-time step is on: presents ignore the interval

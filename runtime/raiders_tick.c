@@ -92,6 +92,10 @@ static uint32_t slow_ms;    // TOTK_RAIDERS_TICK_SLOW
 static uint64_t last_ns, report_ns, report_frames0;
 static int64_t debt_ns;     // wall time owed beyond the calcs run, within about +-half a period
 static uint64_t hist[MAX_N + 1], calcs, frames, speed_n_seen;
+// For raiders_tick_fatal_note: the frame in progress on the game thread.
+static uint64_t frame_no, calc_total, last_calc_frame, gap_frame;
+static int frame_n = -1;
+static uint32_t game_tid;
 
 // TOTK_FPS_LIMIT, read live: 30..360, display (the monitor's refresh rate) or unlimited, as frame_rate.c parses it for
 // the real-time step, which Raiders does not use.
@@ -141,6 +145,7 @@ int raiders_tick_period(uint64_t *ns) {
 static int frame_calcs(uint64_t now) {
     if (forced) return forced;
     if (!last_ns || now - last_ns > GAP_NS) {
+        gap_frame = frame_no;
         debt_ns = 0;
         return 1;
     }
@@ -184,8 +189,11 @@ static void calc_frame(Cpu *c) {
     uint64_t calc = *(const uint64_t *)(uintptr_t)(*(const uint64_t *)(uintptr_t)fw + 0xf0);
     if (slow_ms) plat_sleep_ms(slow_ms);
     uint64_t now = plat_now_ns();
+    frame_no++;
+    game_tid = plat_thread_id();
     int n = frame_calcs(now);
     last_ns = now;
+    frame_n = n;
     __atomic_store_n(&draw_only, n == 0, __ATOMIC_RELEASE);
     if (!n) {
         // No game step this frame: render setup, jobs and finalization run on the current state, without the game
@@ -202,10 +210,23 @@ static void calc_frame(Cpu *c) {
         rt_call(c, calc, 1, fw);
     }
     __atomic_store_n(&calc_phase, 0, __ATOMIC_RELEASE);
+    if (n) last_calc_frame = frame_no, calc_total += (uint64_t)n;
     hist[n]++;
     calcs += (uint64_t)n;
     frames++;
     report(now);
+}
+
+// Called just before a fatal that a frame without a game step could cause (nvn_api_cmd.c, a dead command handle), so
+// the log says whether the failing frame was draw-only. Reads the game thread's fields without a lock: a hint only.
+void raiders_tick_fatal_note(void) {
+    if (!tick_on) return;
+    rt_log("tick: at this fatal: procFrame %llu (%s, n %d), calc phase %#x, on %s thread; last calc in procFrame %llu, "
+           "%llu calcs in all; last frame gap over 0.25 s at procFrame %llu; mode %s, frame limit %d",
+           (unsigned long long)frame_no, __atomic_load_n(&draw_only, __ATOMIC_ACQUIRE) ? "draw-only" : "with calcs",
+           frame_n, __atomic_load_n(&calc_phase, __ATOMIC_ACQUIRE), plat_thread_id() == game_tid ? "the game" : "another",
+           (unsigned long long)last_calc_frame, (unsigned long long)calc_total, (unsigned long long)gap_frame,
+           forced ? "forced/once" : "auto", limit_hz);
 }
 
 void raiders_tick_init(void) {
