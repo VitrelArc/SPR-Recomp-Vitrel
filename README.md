@@ -9,9 +9,10 @@ Windows 11
 RX 9070XT 
 Ryzen 9 9950X3D
 32GB DDR5
-2160x1440p Native Rendering Scale
+2560x1440p Native Rendering Scale
 No Upscaling
-Framegen on, With built in Lossless Scaling type(FSR, DLSS, XeSS optiscaler version, All planned additions for my fork) 
+Framegen on, With built in Lossless Scaling type
+(FSR, DLSS, XeSS optiscaler version are all planned additions for my fork) 
 Uncapped Framerate
 
 Only AMD testing, I have no idea how or if Nvidia cards would run with these changes.
