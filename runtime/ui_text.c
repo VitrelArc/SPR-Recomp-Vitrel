@@ -274,6 +274,25 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_THEME_DESC] = "Look of this menu: Donkey Kong (bark and banana yellow) or the classic dark green and gold.",
 
     [UI_MENU_ADV_WARNING] = "These settings are for testing and troubleshooting. Change them only when you know why.",
+    [UI_MENU_RAIDERS_LIMIT_DESC] = "The most frames per second the game draws. The game still runs at its normal speed: "
+                                   "below 60 FPS it takes extra steps, above 60 some frames only redraw. Changes apply "
+                                   "immediately.",
+    [UI_MENU_RAIDERS_LIMIT_DISABLED] = "Needs Game speed correction (Advanced, Testing) not set to Off (restart)",
+    [UI_MENU_FRAME_GEN] = "Frame generation",
+    [UI_MENU_FRAME_GEN_DESC] = "Experimental. Shows a made-up frame between each two of the game's, doubling the shown "
+                               "frame rate. It adds a little input lag and can smear fast motion. Changes apply "
+                               "immediately.",
+    [UI_MENU_FRAME_GEN_2X] = "2x",
+    [UI_MENU_GROUP_TESTING] = "Testing",
+    [UI_MENU_TICK] = "Game speed correction",
+    [UI_MENU_TICK_DESC] = "Automatic keeps the game at normal speed at any frame rate. The other modes are tests: Off is "
+                          "the original timing (slower below 60 FPS), One step a frame is the baseline, and 2 to 4 "
+                          "steps a frame make the game run that many times faster.",
+    [UI_MENU_TICK_ONCE] = "One step a frame", [UI_MENU_TICK_TWO] = "2 steps a frame",
+    [UI_MENU_TICK_THREE] = "3 steps a frame", [UI_MENU_TICK_FOUR] = "4 steps a frame",
+    [UI_MENU_TICK_SLOW] = "Test delay each frame",
+    [UI_MENU_TICK_SLOW_DESC] = "Test only: waits this long before every frame's game steps, to imitate a slow PC (17 ms "
+                               "gives about 30 FPS). 0 turns it off.",
     [UI_MENU_GROUP_SCHED] = "Scheduling", [UI_MENU_GROUP_SHADERS] = "Shaders and pipelines",
     [UI_MENU_GROUP_TEXMEM] = "Textures and memory", [UI_MENU_GROUP_FIXES] = "Render fixes",
     [UI_MENU_GROUP_VULKAN] = "Vulkan", [UI_MENU_GROUP_DIAG] = "Diagnostics",
@@ -626,6 +645,26 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_THEME_DESC] = "Вид этого меню: Donkey Kong (кора и банановый жёлтый) или классический тёмно-зелёный с золотом.",
 
     [UI_MENU_ADV_WARNING] = "Эти настройки нужны для тестов и поиска неполадок. Меняйте их, только если знаете зачем.",
+    [UI_MENU_RAIDERS_LIMIT_DESC] = "Наибольшее число кадров в секунду. Игра идёт с обычной скоростью: ниже 60 FPS она "
+                                   "делает дополнительные шаги, выше 60 часть кадров только перерисовывается. Изменения "
+                                   "применяются сразу.",
+    [UI_MENU_RAIDERS_LIMIT_DISABLED] = "Нужна «Коррекция скорости игры» (Дополнительно, Тесты), отличная от «Выкл.» "
+                                       "(перезапуск)",
+    [UI_MENU_FRAME_GEN] = "Генерация кадров",
+    [UI_MENU_FRAME_GEN_DESC] = "Экспериментально. Показывает созданный кадр между каждыми двумя кадрами игры, удваивая "
+                               "видимую частоту кадров. Немного увеличивает задержку ввода и может размывать быстрое "
+                               "движение. Изменения применяются сразу.",
+    [UI_MENU_FRAME_GEN_2X] = "2x",
+    [UI_MENU_GROUP_TESTING] = "Тесты",
+    [UI_MENU_TICK] = "Коррекция скорости игры",
+    [UI_MENU_TICK_DESC] = "«Автоматически» сохраняет обычную скорость игры при любой частоте кадров. Остальные режимы — "
+                          "тесты: «Выкл.» — исходный тайминг (ниже 60 FPS игра замедляется), «Один шаг за кадр» — "
+                          "базовый режим, а 2–4 шага за кадр ускоряют игру во столько же раз.",
+    [UI_MENU_TICK_ONCE] = "Один шаг за кадр", [UI_MENU_TICK_TWO] = "2 шага за кадр",
+    [UI_MENU_TICK_THREE] = "3 шага за кадр", [UI_MENU_TICK_FOUR] = "4 шага за кадр",
+    [UI_MENU_TICK_SLOW] = "Тестовая задержка кадра",
+    [UI_MENU_TICK_SLOW_DESC] = "Только для тестов: ждёт столько перед шагами игры в каждом кадре, изображая медленный "
+                               "ПК (17 мс дают около 30 FPS). 0 выключает.",
     [UI_MENU_GROUP_SCHED] = "Планирование", [UI_MENU_GROUP_SHADERS] = "Шейдеры и конвейеры",
     [UI_MENU_GROUP_TEXMEM] = "Текстуры и память", [UI_MENU_GROUP_FIXES] = "Исправления графики",
     [UI_MENU_GROUP_VULKAN] = "Vulkan", [UI_MENU_GROUP_DIAG] = "Диагностика",
@@ -962,6 +1001,25 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_THEME_DESC] = "이 메뉴의 모양입니다: Donkey Kong(나무껍질과 바나나 노랑) 또는 클래식 짙은 초록과 금색.",
 
     [UI_MENU_ADV_WARNING] = "이 설정은 테스트와 문제 해결용입니다. 이유를 알 때만 변경하세요.",
+    [UI_MENU_RAIDERS_LIMIT_DESC] = "게임이 초당 그리는 최대 프레임 수입니다. 게임은 계속 정상 속도로 진행됩니다. 60 FPS "
+                                   "미만에서는 추가 단계를 실행하고, 60 초과에서는 일부 프레임을 다시 그리기만 합니다. "
+                                   "변경 사항은 즉시 적용됩니다.",
+    [UI_MENU_RAIDERS_LIMIT_DISABLED] = "게임 속도 보정(고급, 테스트)이 끄기가 아니어야 합니다(재시작)",
+    [UI_MENU_FRAME_GEN] = "프레임 생성",
+    [UI_MENU_FRAME_GEN_DESC] = "실험적 기능입니다. 게임의 두 프레임 사이마다 생성한 프레임을 표시해 보이는 프레임 레이트를 "
+                               "두 배로 늘립니다. 입력 지연이 약간 늘고 빠른 움직임이 번질 수 있습니다. 변경 사항은 즉시 "
+                               "적용됩니다.",
+    [UI_MENU_FRAME_GEN_2X] = "2x",
+    [UI_MENU_GROUP_TESTING] = "테스트",
+    [UI_MENU_TICK] = "게임 속도 보정",
+    [UI_MENU_TICK_DESC] = "자동은 어떤 프레임 레이트에서도 게임을 정상 속도로 유지합니다. 다른 모드는 테스트용입니다. 끄기는 "
+                          "원래 타이밍(60 FPS 미만에서 느려짐), 프레임당 1단계는 기준값이며, 프레임당 2~4단계는 게임을 그 "
+                          "배수만큼 빠르게 실행합니다.",
+    [UI_MENU_TICK_ONCE] = "프레임당 1단계", [UI_MENU_TICK_TWO] = "프레임당 2단계",
+    [UI_MENU_TICK_THREE] = "프레임당 3단계", [UI_MENU_TICK_FOUR] = "프레임당 4단계",
+    [UI_MENU_TICK_SLOW] = "테스트 프레임 지연",
+    [UI_MENU_TICK_SLOW_DESC] = "테스트 전용: 매 프레임의 게임 단계 전에 이만큼 기다려 느린 PC를 흉내 냅니다(17ms는 약 "
+                               "30 FPS). 0은 끕니다.",
     [UI_MENU_GROUP_SCHED] = "스케줄링", [UI_MENU_GROUP_SHADERS] = "셰이더와 파이프라인",
     [UI_MENU_GROUP_TEXMEM] = "텍스처와 메모리", [UI_MENU_GROUP_FIXES] = "렌더링 수정",
     [UI_MENU_GROUP_VULKAN] = "Vulkan", [UI_MENU_GROUP_DIAG] = "진단",

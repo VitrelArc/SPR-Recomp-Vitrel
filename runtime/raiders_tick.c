@@ -1,4 +1,4 @@
-// Splatoon Raiders fixed logic tick (TOTK_RAIDERS_TICK, off by default).
+// Splatoon Raiders fixed logic tick (TOTK_RAIDERS_TICK, automatic unless disabled).
 //
 // Raiders steps its logic a fixed 1/60 s per frame, so below 60 fps the game
 // runs slow. Lengthening the step breaks its per-frame physics (docs/raiders-plan.md, "Game speed below 60 fps"), so
@@ -6,11 +6,11 @@
 // the sead procFrame's calc call, vt[0xf0] of the framework, at patch page +0x340; calc_frame below is that call. It runs
 // the game's own vt[0xf0] n times, then procFrame waits and draws once as before.
 //
-// TOTK_RAIDERS_TICK (read once at start; the patch set switch is the same key, so unset or 0 leaves the original code):
-//   0 / unset  off (also off, false, no)
+// TOTK_RAIDERS_TICK (read once at start; the patch set switch is the same key, 0 leaves the original code):
+//   0          off (also off, false, no)
 //   2, 3, 4    forced: n calcs every frame (a test: at 30 fps, 2 gives 60 calcs a second)
 //   once       the hook with one calc a frame: the baseline for TOTK_RAIDERS_TICK_SLOW comparisons
-//   1 / auto   catch-up: target 60 calcs a second, at most 4 per frame. Above 60 fps some frames get n = 0
+//   1 / auto   default catch-up: target 60 calcs a second, at most 4 per frame. Above 60 fps some frames get n = 0
 //              (draw-only, below). Resume with a single step after an isolated stall or a pair of slow frames.
 // TOTK_RAIDERS_TICK_SLOW=<ms>: test only, sleeps that long before the calcs of every frame, so an unattended run can
 // see a game that cannot hold 60 (17 gives about 30 fps). Every 5 s a `tick:` line gives calcs and frames per second
@@ -321,9 +321,9 @@ void raiders_tick_fatal_note(void) {
 void raiders_tick_init(void) {
     if (!rt_patch_enabled(rt_patch_set("raiderstick"))) return;
     tick_on = 1;
-    const char *v = cfg_get("TOTK_RAIDERS_TICK");
-    int n = v ? atoi(v) : 0;
-    forced = v && !strcmp(v, "once") ? 1 : n >= 2 ? (n > MAX_N ? MAX_N : n) : 0;
+    const char *v = cfg_value("TOTK_RAIDERS_TICK");
+    int n = atoi(v);
+    forced = !strcmp(v, "once") ? 1 : n >= 2 ? (n > MAX_N ? MAX_N : n) : 0;
     const char *slow = cfg_get("TOTK_RAIDERS_TICK_SLOW");
     slow_ms = slow ? (uint32_t)strtoul(slow, NULL, 10) : 0;
     uint64_t initial_period;

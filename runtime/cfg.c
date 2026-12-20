@@ -55,6 +55,7 @@ static const char *const known[] = {
 
 // The totk.ini section a key cfg_set may write goes to when the file lacks it (totk.ini.example's sections).
 static const struct { const char *key, *section; } sections[] = {
+    {"RAIDERS_TICK", "testing"}, {"RAIDERS_TICK_SLOW", "testing"},
     {"FPS_LIMIT", "frame rate"}, {"FPS60", "frame rate"},
     {"REALTIME", "frame rate"}, {"CLOTH_REALTIME", "frame rate"}, {"HIGHFPS_FIX", "frame rate"},
     {"FULLSCREEN", "display"}, {"WINDOW_MODE", "display"}, {"WINDOW_SIZE", "display"}, {"WINDOW_POS", "display"}, {"WINDOW_NOFOCUS", "display"}, {"PERF_OVERLAY", "display"}, {"VK_PRESENT", "display"},
@@ -126,6 +127,8 @@ static const CfgMeta metas[] = {
     {"DEVICE_PROFILE", "auto", "auto|desktop|deck", RESTART},
     // Game
     {"FPS_LIMIT", "60", "30|40|45|60|90|120|144|display|unlimited", LIVE}, {"FPS60", "1", "0|1", LIVE},
+    {"RAIDERS_TICK", "auto", "0|auto|once|2|3|4", RESTART},
+    {"RAIDERS_TICK_SLOW", "0", "0..100", RESTART},
     {"RAIDERS_3D", "game", "game|full", RESTART},   // resolution.c raiders_scene_build
     {"REALTIME", "1", "0|1", RESTART}, {"CLOTH_REALTIME", "1", "0|1", RESTART},
     {"HIGHFPS_FIX", "1", "0|1", RESTART},
@@ -396,6 +399,9 @@ void cfg_each_active(void (*cb)(const char *key, const char *value, int from_env
 
 const CfgMeta *cfg_meta_at(int i) {
     if (i < 0 || (size_t)i >= sizeof metas / sizeof *metas) return NULL;
+    static const CfgMeta raiders_limit = {"FPS_LIMIT", "display",
+        "30|40|45|60|90|120|144|165|180|240|360|display|unlimited", LIVE};
+    if (!strcmp(metas[i].key, "FPS_LIMIT") && !strcmp(rt_game_target, "raiders")) return &raiders_limit;
     // Bananza's virtual display is 2880x1620; keep its stock resolution when
     // no setting is present, including the menu's default marker and Reset.
     static const CfgMeta dkb_output = {"OUTPUT_RES", "2880x1620", NULL, RESTART};

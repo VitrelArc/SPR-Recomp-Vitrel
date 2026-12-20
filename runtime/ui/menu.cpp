@@ -50,6 +50,7 @@ int res_sizes(unsigned out[2], unsigned scene[2]);
 double frame_step_limit_hz(void);
 int frame_step_realtime(void);
 int raiders_tick_active(void);
+int rt_patch_set(const char *name);
 extern const int rt_game_version;
 extern const char rt_game_target[];   // build target: dkb100, dkb458752 or a TotK one
 // fs.h (romfs.c): romfs-patches-xbox was next to romfs-index.bin at start, and was loaded.
@@ -190,8 +191,7 @@ static VkFormat g_vk_fmt;
 static float g_font_scale;        // the scale of the uploaded font atlas; 0 when none is uploaded
 static float g_style_scale;       // the scale the style was last sized for
 static ImGuiStyle g_base_style;   // the menu's style at 1080 lines
-// Splatoon Raiders is built without patch sets (tools/build_game.py), so the rows whose settings act through Bananza's
-// patches (ultrawide, HUD position, field of view, mouse camera, game timing) would do nothing there and are hidden.
+// Raiders uses its own timing and display patches.
 static bool raiders(void) { return !strcmp(rt_game_target, "raiders"); }
 
 static int g_theme = -1;          // 2 Raiders, 1 DK, 0 classic, -1 none yet
@@ -725,9 +725,20 @@ static void row_fps_limit() {
         snprintf(display, sizeof display, menu_text(UI_MENU_FPS_DISPLAY_HZ), hz);
         names[N - 2] = display;
     }
-    if (!rt_game_version && !frame_step_realtime() && !raiders_tick_active()) opt_disable_next(UI_MENU_FPS_NEEDS_REALTIME);   // Bananza follows the game's own timing
+    if (raiders()) {
+        if (!raiders_tick_active()) opt_disable_next(UI_MENU_RAIDERS_LIMIT_DISABLED);
+    } else if (!rt_game_version && !frame_step_realtime()) opt_disable_next(UI_MENU_FPS_NEEDS_REALTIME);
     const char *set = cfg_get("TOTK_FPS_LIMIT"), *old = cfg_get("TOTK_FPS60");
     int cur = (!set || !*set) && old && !strcmp(old, "0") ? 0 : -1;
+    if (raiders()) {
+        const char *choices[] = {names[0], names[1], names[2], names[3], names[4], names[5], names[6],
+                                 "165 FPS", "180 FPS", "240 FPS", "360 FPS", names[N - 2], names[N - 1]};
+        static const char *const caps[] = {"30", "40", "45", "60", "90", "120", "144", "165", "180", "240",
+                                           "360", "display", "unlimited"};
+        opt_choice_list("TOTK_FPS_LIMIT", UI_MENU_FPS_LIMIT, caps, choices, IM_ARRAYSIZE(caps),
+                        UI_MENU_RAIDERS_LIMIT_DESC, cur);
+        return;
+    }
     opt_choice_list("TOTK_FPS_LIMIT", UI_MENU_FPS_LIMIT, vals, names, N,
                     rt_game_version ? UI_MENU_FPS_LIMIT_DESC : UI_MENU_DKB_FPS_LIMIT_DESC, cur);
 }
@@ -795,6 +806,11 @@ static void row_window_mode(void) {
 static void tab_screen(float scale) {
     opt_begin("##screen", scale);
     row_window_mode();
+    if (raiders()) {
+        if (rt_patch_set("raiderstick") >= 0) row_fps_limit();
+        static const UiTextId fg[] = {UI_MENU_OFF, UI_MENU_FRAME_GEN_2X};
+        opt_choice("TOTK_FRAME_GEN", UI_MENU_FRAME_GEN, fg, IM_ARRAYSIZE(fg), UI_MENU_FRAME_GEN_DESC);
+    }
     row_output_res();
     if (!rt_game_version && !raiders()) rows_dkb_wide();
     else row_window_size();
@@ -978,6 +994,18 @@ static void tab_advanced(float scale) {
     static ActionNote copy_note, log_note;
     opt_begin("##advanced", scale);
     opt_text(UI_MENU_ADV_WARNING, true);
+
+    if (raiders() && rt_patch_set("raiderstick") >= 0) {
+        opt_group(UI_MENU_GROUP_TESTING);
+        static const char *const modes[] = {"0", "auto", "once", "2", "3", "4"};
+        const char *labels[] = {menu_text(UI_MENU_OFF), menu_text(UI_MENU_AUTO), menu_text(UI_MENU_TICK_ONCE),
+                                menu_text(UI_MENU_TICK_TWO), menu_text(UI_MENU_TICK_THREE), menu_text(UI_MENU_TICK_FOUR)};
+        const char *mode = cfg_value("TOTK_RAIDERS_TICK");
+        int cur = !strcmp(mode, "1") ? 1 : (!strcasecmp(mode, "off") || !strcasecmp(mode, "false") ||
+                                           !strcasecmp(mode, "no")) ? 0 : -1;
+        opt_choice_list("TOTK_RAIDERS_TICK", UI_MENU_TICK, modes, labels, IM_ARRAYSIZE(modes), UI_MENU_TICK_DESC, cur);
+        opt_slider("TOTK_RAIDERS_TICK_SLOW", UI_MENU_TICK_SLOW, 0, 100, UI_MENU_TICK_SLOW_DESC, 1, "%.0f ms");
+    }
 
     opt_group(UI_MENU_GROUP_SCHED);
     static const UiTextId preempt[] = {UI_MENU_PREEMPT_OFF, UI_MENU_PREEMPT_ON, UI_MENU_PREEMPT_INHERIT};   // 0|1|2
