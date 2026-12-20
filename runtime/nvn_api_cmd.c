@@ -253,7 +253,14 @@ static uint64_t copy_touch(Cpu *c, uint64_t handle, uint64_t now, const char *wh
     if (pf) __atomic_store_n(&pf->used_at, now, __ATOMIC_RELAXED), bytes = pf->bytes;
     plat_mutex_unlock_shared(&copy_lock);
     if (!pf) {
-        released_note(handle);
+        // In a Raiders frame without a game step the draw can meet a command list the game is still
+        // re-recording; that frame goes without the list instead of failing (raiders_tick_dead_handle).
+        int skip = c && raiders_tick_dead_handle();
+        if (!skip || raiders_tick_dead_handle_logged()) released_note(handle);
+        if (skip) {
+            if (raiders_tick_dead_handle_logged()) rt_guest_dump(c);
+            return 0;
+        }
         raiders_tick_fatal_note();   // the Raiders tick's frame state
         if (c) rt_fatal_guest(c, "nvn: %s: command handle %#llx is not a live recording (released or never recorded)",
                               what, (unsigned long long)handle);
