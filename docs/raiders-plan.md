@@ -197,7 +197,7 @@ Each one cost a session; they are listed so the next one does not repeat the sea
   table with that heap at 2.5 times its size (`resolution.c` `RAIDERS_DTA_EXTRA_KIB`, 768000 KiB) and `memory.c` adds the
   same to the application pool, so no other heap shrinks. Enlarging only the pool size the module setup reads
   (`main+34deff0`) does not work: the heap cannot hold it and the game stops at start.
-- **Game speed below 60 fps (experimental fixed tick, off by default).** The frame object (x19 at `main+0x31b90a8`)
+- **Game speed below 60 fps (fixed tick, `auto` by default on Raiders).** The frame object (x19 at `main+0x31b90a8`)
   holds a target rate at `+0x2b0`, fixed at 60 (`+0x2b8`), from which the game takes its step, 60 / rate (float at
   `main+0x4d24ef0`). Writing the real frame rate there keeps walking and animations at the clock's speed but breaks the
   physics: at 30 the held jump rises about twice as high, its gravity being per frame, and shots fly too far. A fix has
