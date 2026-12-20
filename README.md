@@ -1,12 +1,75 @@
 # SPR Recomp
 
+This is a fork from the main repo, I keep up with new upstream versions, Its updated with my own Clauded up changes, I don't review them, as I'm not a dev that would understand them. So its on you, to get you(or your clanker), to review the changes.
+
+Consider that a warning/AI slop disclaimer. 
+
+I currently test with:
+Windows 11
+RX 9070XT 
+Ryzen 9 9950X3D
+32GB DDR5
+2160x1440p Native Rendering Scale
+No Upscaling
+Framegen on, With built in Lossless Scaling type(FSR, DLSS, XeSS optiscaler version, All planned additions for my fork) 
+Uncapped Framerate
+
+Only AMD testing, I have no idea how or if Nvidia cards would run with these changes.
+
+I try to thoroughly test them with 30+ minute tests with stage loading, movement, graphical comparisons, and combat in (most) level types. 
+There are still issues mostly slightly graphical and the time I did spend playing was pretty stable with one or two full crashes.
+
+
+Claude's summary of our changes.
+
+Everything below is on top of upstream 0.3.1 and experimental. A fresh Splatoon Raiders setup now runs with automatic
+game speed correction at your monitor's refresh rate (`raiders_tick = auto`, `fps_limit = display`) and 2x frame
+generation off by default; any values already saved in `dkb.ini` stay. Every setting can be changed in the F1 menu, in
+`dkb.ini` (`key = value`), or in the environment as `TOTK_` plus the key in capitals (`TOTK_FPS_LIMIT=60`).
+
+- **Normal game speed below 60 fps** (`raiders_tick = auto`, on by default; F1 > Advanced > Testing). The game slows
+  down when it drops under 60 fps. This runs the game's own logic step up to 4 times per shown frame so it keeps 60
+  updates a second, while isolated or paired loading stalls (>= 50 ms) resume with a single step instead of bursting.
+  `off`, `once`, and `2`-`4` are available for testing.
+- **Frame rates above 60 and live F1 > Screen controls** (`fps_limit = 30..360 | display | unlimited`, default
+  `display`, live). Frames without a logic step redraw the current state so game speed stays 60 updates a second; set
+  Frame rate limit to `60 FPS` (or Game speed correction to `Off` and restart) to restore original 60 Hz pacing.
+- **Frame generation with normal vsync, so it works on AMD** (`frame_gen = 2x`, off by default, live in F1 > Screen).
+  It used to make no frames without mailbox present mode, which AMD's driver does not have. Under FIFO it now works when
+  the display's refresh is at least 2.1 times the game's frame rate: 126 Hz for 60 fps, 252 Hz for 120 fps.
+- **The performance overlay shows both rates** with frame generation on, e.g. `120 fps · 240 shown`, and now reports
+  the active Raiders frame limit instead of a hardcoded 60.
+- **Hardened command lifetime, clocks, and catch-up sync.** NVN command recordings stay pinned through replay; the world
+  clock, `fps:` reporting, and Raiders mouse-camera timeout follow the fixed tick; automatic catch-up waits on the prior
+  present before running a second calc so catch-up frames do not overwrite the prior frame's uniform ring data; and a
+  redrawn frame skips a re-recorded command list instead of crashing (with fuller crash logs elsewhere).
+
+Tested on update 65536 with the hardware above and a 160Hz+ FreeSync display: a 35.5-minute gameplay session at monitor
+rate with 2x frame generation (clean exit, median 60.0 updates/s, ~102-180 real fps at times / ~171 shown fps, 0 dead command
+handles), plus earlier 45-minute uncapped and 120 fps + 2x fram  e generation sessions, and raid-stage profiling runs.
+
+Known issues:
+- Slight Loading-screen flicker, it was severely reduced by the stall guard and catch-up present sync (no loading-icon square
+  flicker was noticed in the 35.5-minute session), though slight flicker on the large loading screen can still occur
+  occasionally, Unknown if related to framegen/1440p rendering.
+- Squid-form ground ink checks can occasionally misread in both directions (moving slowly on inked ground, or keeping
+  inked-ground speed briefly off ink); cause under investigation.
+- Severe performance degradation occurs past floor 2 in raid stages (dropping from ~165 fps on floor 2 to ~25-50 real
+  fps on floor 3, recovering after leaving the floor); under investigation.
+- Audio crackling/static has been heard in long uncapped sessions with the tick on.
+- Forced 2-step test mode (`raiders_tick = 2`) skips the early present wait because it hung at boot (`procFrame 17`,
+  cause open); automatic catch-up and other modes are unaffected.
+- Frame generation also interpolates the game's own UI, so the HUD can ghost; fast motion can smear; 2x only.
+- Above about 190 fps the CPU side of the renderer (NVN-to-Vulkan replay) is the limit.
+
 <a href="https://recomplauncher.com/game/spr-recomp-project"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
-## Dont forget to follow me on twitter for updates on futures releases ! : https://x.com/Lyriiiie
+## Dont forget to follow the original dev on twitter for updates on futures releases ! : https://x.com/Lyriiiie
+
+
+Don't join the discord for problems with my build, only if you are running the original or want to speak to others about the recomp in general.
 
 ## Join the Discord for help, bug reports and release announcements: https://discord.gg/6XtgJrQ3RR
-
-## I will also mention that it's better to report issues on GitHub than on Recomp launcher
 
 
 An unofficial static recompilation of *Splatoon Raiders* (Nintendo Switch 2) into a native Windows x86-64 executable
