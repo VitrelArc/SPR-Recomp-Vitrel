@@ -114,10 +114,13 @@ static int limit_read;
 
 static void limit_live(void) {
     unsigned v = cfg_version();
-    if (limit_read && v == limit_version) return;
-    limit_read = 1;
-    limit_version = v;
-    const char *e = cfg_get("TOTK_FPS_LIMIT");
+    if (__atomic_load_n(&limit_read, __ATOMIC_ACQUIRE) && v == __atomic_load_n(&limit_version, __ATOMIC_RELAXED)) return;
+    __atomic_store_n(&limit_version, v, __ATOMIC_RELAXED);
+    __atomic_store_n(&limit_read, 1, __ATOMIC_RELEASE);
+    const char *e = cfg_value("TOTK_FPS_LIMIT");
+    const char *set = cfg_get("TOTK_FPS_LIMIT");
+    const char *legacy = cfg_get("TOTK_FPS60");
+    if ((!set || !*set) && legacy && !strcmp(legacy, "0")) e = "30";
     int hz = 60;
     if (e && !strcmp(e, "display")) hz = 0;
     else if (e && !strcmp(e, "unlimited")) hz = LIMIT_NONE;
@@ -216,6 +219,20 @@ static void report(uint64_t now) {
     report_frames0 = shown;
 }
 
+// The normal frame waits once for the prior present after calc. A second calc can reuse
+// its uniform buffers, so consume that same event early and skip only the matching wait.
+// Leave the rest of the original texture acquisition path in its usual place.
+static uint64_t consumed_event, early_waits, stale_waits;
+#define WAIT_EVENT (MOD_MAIN_BASE + 0x3f4f1a0)
+
+static void present_wait(Cpu *c) {
+    uint64_t ev = c->x[0];
+    if (ev && plat_thread_id() == game_tid &&
+        __atomic_compare_exchange_n(&consumed_event, &ev, 0, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
+        return;
+    rt_call(c, WAIT_EVENT, 1, c->x[0]);
+}
+
 // x0 = the framework (procFrame's x19). Runs on the game thread only, once per frame.
 static void calc_frame(Cpu *c) {
     uint64_t fw = c->x[0];
@@ -224,6 +241,10 @@ static void calc_frame(Cpu *c) {
     uint64_t now = plat_now_ns();
     frame_no++;
     game_tid = plat_thread_id();
+    uint64_t stale = __atomic_exchange_n(&consumed_event, 0, __ATOMIC_ACQ_REL);
+    if (stale && stale_waits++ < 8)
+        rt_log("tick: stale consumed present event %#llx cleared on procFrame %llu",
+               (unsigned long long)stale, (unsigned long long)frame_no);
     int n = frame_calcs(now);
     last_ns = now;
     frame_n = n;
@@ -235,6 +256,17 @@ static void calc_frame(Cpu *c) {
         rt_call(c, calc, 1, fw);
     }
     for (int i = 0; i < n; i++) {
+        // Catch-up only: forced test modes keep the original order. With TOTK_RAIDERS_TICK=2 the early wait hung at
+        // boot (procFrame 17, the game thread waiting on a job event inside calc), which the original order does not.
+        if (i == 1 && !forced && *(const uint64_t *)(uintptr_t)(*(const uint64_t *)(uintptr_t)fw + 0x120) == MOD_MAIN_BASE + 0x31b8eb0) {
+            uint64_t event = fw + 0x1e8;
+            rt_call(c, WAIT_EVENT, 1, event);
+            __atomic_store_n(&consumed_event, event, __ATOMIC_RELEASE);
+            // Asynchronous submissions take their snapshots on the replay worker.
+            if (gfx_replay_async()) gfx_replay_before_catchup();
+            if (++early_waits == 1) rt_log("tick: prior present synchronized before catch-up on frame %llu",
+                                         (unsigned long long)frame_no);
+        }
         uint32_t speed_n = *(const volatile uint32_t *)(uintptr_t)(fw + 0x34c);
         if (speed_n > 1 && speed_n_seen++ < 8)
             rt_log("tick: fw+0x34c = %u before calc %d of a frame", speed_n, i + 1);
@@ -301,6 +333,7 @@ void raiders_tick_init(void) {
     rt_register_host(page + 0x350, node_flags);
     rt_register_host(page + 0x360, job_flags);
     rt_register_host(page + 0x370, post_draw_obj);
+    rt_register_host(page + 0x380, present_wait);
     if (forced) rt_log("tick: Raiders fixed tick on, %d calcs every frame (forced)%s", forced, slow_ms ? ", slow test" : "");
     else rt_log("tick: Raiders fixed tick on, catch-up to 60 calcs a second, at most %d a frame%s", MAX_N,
                 slow_ms ? ", slow test" : "");

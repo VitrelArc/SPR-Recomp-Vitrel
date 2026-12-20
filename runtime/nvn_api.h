@@ -55,6 +55,7 @@ void nvn_flush_stats(uint64_t out[2][3][2]);
 void nvn_submit_prepare(const uint64_t *handles, uint64_t *out, int n);
 void nvn_submit_release(const uint64_t *records, int n);
 uint64_t nvn_record_acquire(uint64_t handle);   // inspect the immutable original, pair with nvn_submit_release
+void gfx_replay_before_catchup(void);
 int gfx_replay_async(void);                                // 1: the back end replays submissions on its own thread
 
 #define NVN_HANDLE_TEX(h) ((int)((h) & 0xfffff))           // combined texture handle = texture id | sampler id << 20

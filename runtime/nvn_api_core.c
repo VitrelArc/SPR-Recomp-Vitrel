@@ -68,6 +68,7 @@ __attribute__((weak)) void nvn_submit_prepare(const uint64_t *handles, uint64_t 
     if (n) memcpy(out, handles, sizeof *out * (size_t)n);
 }
 __attribute__((weak)) void nvn_submit_release(const uint64_t *records, int n) { (void)records; (void)n; }
+__attribute__((weak)) void gfx_replay_before_catchup(void) {}
 __attribute__((weak)) int gfx_replay_async(void) { return 0; }
 
 

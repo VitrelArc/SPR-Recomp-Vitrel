@@ -5,7 +5,7 @@ waits and draws. The set `raiderstick` replaces the load of that vtable slot wit
 the `blr` that follows calls the host function runtime/raiders_tick.c registers there. That function runs the game's
 own vt[0xf0] one or more times per frame (TOTK_RAIDERS_TICK). Two flag loads let the runtime bracket those
 calcs with one render setup and one batch of render jobs, and a third lets a frame without a calc skip the post-draw
-game callback. With the set off, all four original loads run.
+game callback. The wait hook lets a catch-up frame consume the original present event before its second step.
 
 procFrame uses the normalised SHA-256 search from recomp/raiders_mouse.py. The render delegates are compared
 by address at runtime, so require the 65536 locations and fingerprints or disable the whole set.
@@ -23,7 +23,7 @@ FINGERPRINT = (0x250, 'bd2632fe83552c6d3e7723bd59132874e8765db304d9edebf4a4b2e11
 LOAD_CALC = 0x168          # ldr x8, [x8, #0xf0]: vt[0xf0], the calc
 LOAD_WORD = 0xF9407908
 BLR_WORD = 0xD63F0100      # blr x8, the next word
-SLOT = 0x340               # patch page +0x340..+0x37f (runtime/raiders_tick.c)
+SLOT = 0x340               # patch page +0x340..+0x38f (runtime/raiders_tick.c)
 ADD_X8_SLOT = 0x91000108 | SLOT << 10   # add x8, x8, #SLOT
 SET = ('raiderstick', 'TOTK_RAIDERS_TICK', 0)
 
@@ -53,6 +53,7 @@ def resolve(target_main, mods):
     base = next(b for name, b, _ in mods if name == 'main')
     bounds = routine_bounds(target)
     for addr, size, digest in (
+        (0x31B8EB0, 0x270, '3a39a7322bea7b351dad486b971811d54a957ebbfbe98331af4571f2e3a3abef'),
         (0x3E059A0, 0xA30, 'e97a5d0702401b2ba33aa3d0ad4780cc7d2aaba869c8d550c07de9be88ab1bb5'),
         (0x31BC0A0, 0x60, 'bfadb9df6b134cf2eb602e1d0735394402c2d32e642e60f5ae82b769e462ca78'),
         (0x34DD9E0, 0x880, 'c05f7373fa1559a00a4e2cdb7bfaa2619269154dd01f7bd3574d120bd2009c4e'),
@@ -67,6 +68,12 @@ def resolve(target_main, mods):
     # ldr x0, [x0, #0x18] of the post-draw job's game callback; a zero takes its own cbz past the call.
     for addr, slot in ((0x31BC0B0, SLOT + 0x10), (0x34E9600, SLOT + 0x20), (0x34E9004, SLOT + 0x30)):
         sites['main'][addr] = (0, [bl_word(base + addr, page + slot)], target.word(addr))
+    # Guard the original WaitEvent target as well as the normalised function fingerprint.
+    wait = 0x31B8EC8
+    original = bl_word(base + wait, base + 0x3F4F1A0)
+    if target.word(wait) != original:
+        raise PatchError('unexpected Raiders present wait')
+    sites['main'][wait] = (0, [bl_word(base + wait, page + SLOT + 0x40)], original)
     return Table([SET], sites, page), start
 
 

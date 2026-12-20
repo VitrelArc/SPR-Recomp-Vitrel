@@ -23,7 +23,7 @@ of the 2 MiB-aligned module slot free); the runtime commits it and owns its cont
 the field-of-view factor (runtime/resolution.c res_fov_live, set fov), +0x100..0x113 the Bananza display
 size and aspect (runtime/dkb_wide.c), +0x200..0x24f the five Bananza mouse-camera host dispatch slots
 (runtime/dkb_camera.c), and +0x250..0x25f the Bananza 3.2.0 radial blur lifetime slot (runtime/frame_rate.c
-blur_frames). Raiders reserves +0x300..0x33f for mouse input and +0x340..0x37f for the fixed tick.
+blur_frames). Raiders reserves +0x300..0x33f for mouse input and +0x340..0x38f for the fixed tick.
 A new set takes words outside these.
 
 The replacement words are lifted at the site's address in place of the original instruction, and the generated C reads
