@@ -18,6 +18,8 @@ typedef struct {
     // the game's frames (presents), over the last second
     float fps, frame_ms_avg, frame_ms_max;
     float frame_ms[PERF_HISTORY];   // oldest first
+    float shown_fps;   // game plus generated frames, over the same window as fps
+    int fg_on;
     // CPU: the whole machine and this process, percent of all logical processors
     char cpu_name[64];
     float cpu_total_pct, cpu_game_pct, cpu_temp_c;
