@@ -4,7 +4,8 @@ The game's frame (sead procFrame, base routine PROC_FRAME) runs its logic as one
 waits and draws. The set `raiderstick` replaces the load of that vtable slot with the address of a patch-page slot, so
 the `blr` that follows calls the host function runtime/raiders_tick.c registers there. That function runs the game's
 own vt[0xf0] one or more times per frame (TOTK_RAIDERS_TICK). Two flag loads let the runtime bracket those
-calcs with one render setup and one batch of render jobs. With the set off, all three original loads run.
+calcs with one render setup and one batch of render jobs, and a third lets a frame without a calc skip the post-draw
+game callback. With the set off, all four original loads run.
 
 procFrame uses the normalised SHA-256 search from recomp/raiders_mouse.py. The render delegates are compared
 by address at runtime, so require the 65536 locations and fingerprints or disable the whole set.
@@ -56,12 +57,14 @@ def resolve(target_main, mods):
         (0x34DD9E0, 0x880, 'c05f7373fa1559a00a4e2cdb7bfaa2619269154dd01f7bd3574d120bd2009c4e'),
         (0x34DE260, 0x100, '8f0d89f1e2fadee18b3bda164a006cef97db0c26e1de8dc0ed87768a466031aa'),
         (0x34E95E0, 0x990, 'f6f7a453042cdd3cf2bf914e6690f64a702aaecbc02897cd9bf6c8ebdf9f982a'),
+        (0x34E8F60, 0x120, '45da961dea37c4e123364f691e854f9b4235e8f18e15c71df10f44f206de4278'),
     ):
         if (bounds.get(addr) != addr + size
                 or hashlib.sha256(routine_words(target, addr, addr + size)).hexdigest() != digest):
             raise PatchError(f'{addr:#x}: unexpected Raiders render callback')
-    # Both routines save LR before the load. The host supplies the destination register only.
-    for addr, slot in ((0x31BC0B0, 0x20), (0x34E9600, 0x30)):
+    # Every routine saves LR before the load. The host supplies the destination register only. 0x34E9004 is the
+    # ldr x0, [x0, #0x18] of the post-draw job's game callback; a zero takes its own cbz past the call.
+    for addr, slot in ((0x31BC0B0, 0x20), (0x34E9600, 0x30), (0x34E9004, 0x40)):
         sites['main'][addr] = (0, [bl_word(base + addr, page + slot)], target.word(addr))
     return Table([SET], sites, page), start
 

@@ -10,22 +10,24 @@
 //   0 / unset  off
 //   2, 3, 4    forced: n calcs every frame (a test: at 30 fps, 2 gives 60 calcs a second)
 //   once       the hook with one calc a frame: the baseline for TOTK_RAIDERS_TICK_SLOW comparisons
-//   1 / auto   catch-up: n = 1 + the whole 1/60 s periods the frames are behind, rounded, at most 4; a frame gap over
-//              0.25 s (loading) forgets the debt instead of catching it up
+//   1 / auto   catch-up: n = the whole 1/60 s periods the frames are behind, rounded, at most 4, so 60 calcs a second
+//              at any frame rate; above 60 fps some frames get n = 0 (draw-only, below). A frame gap over 0.25 s
+//              (loading) forgets the debt instead of catching it up
 // TOTK_RAIDERS_TICK_SLOW=<ms>: test only, sleeps that long before the calcs of every frame, so an unattended run can
 // see a game that cannot hold 60 (17 gives about 30 fps). Every 5 s a `tick:` line gives calcs and frames per second
 // and the n histogram.
 //
 // TOTK_FPS_LIMIT (live) sets the pacer while the tick is on (raiders_tick_period, called from nvn_api_obj.c
-// present_period); with the tick off the pacer keeps the game's own interval, 60 fps. In catch-up the limit holds at
-// most 60: every shown frame needs a calc (below). once and forced follow it fully, so
-// TOTK_RAIDERS_TICK=once with TOTK_FPS_LIMIT=unlimited measures the uncapped frame rate, with the game running
-// fps/60 times too fast.
+// present_period); with the tick off the pacer keeps the game's own interval, 60 fps. In catch-up the game keeps 60
+// calcs a second at any limit. once and forced make n calcs every frame at any limit, so TOTK_RAIDERS_TICK=once with
+// TOTK_FPS_LIMIT=unlimited measures the frame rate with a calc in every frame, the game running fps/60 times too fast.
 //
-// Why no frame above 60 can skip its calc (65536): with 0 calcs, the draw hand-off vt[0x110] (0x31b9ac0)
-// runs a post-draw render job, 0x34e07b0 -> 0x34e8f60 -> a game callback 0x3e066a0. That callback passes [obj+0x2d0] to
-// 0x363d720, and the pointer is null without that frame's game sequencer 0x3e059a0. Running render setup, jobs and
-// finalization without the sequencer hit the same null read.
+// A draw-only frame (n = 0, 65536) renders the current state again. Neither "no calc" nor "calc without the
+// game sequencer" survives alone: the draw hand-off vt[0x110] (0x31b9ac0) runs a post-draw render job, 0x34e07b0 ->
+// 0x34e8f60 -> the game callback 0x3e066a0, which rebuilds a job graph it shares with the sequencer 0x3e059a0 (graph at
+// obj+0x2c8, state word obj+0xb30) and crashed in 0x363d720 when it ran without a sequencer step. So the frame runs the
+// calc with only the sequencer delegate skipped (render setup, jobs and finalization run, SKIP_LOGIC) and the hand-off
+// skips the callback (post_draw_obj): both game-side steps then run once per calc.
 //
 // Each calc is the framework's own vt[0xf0] (0x11c0cc0 on 65536), which reads and resets fw+0x34c (the game's one-calc
 // "speed N" path, never seen above 1, and not used here). Input is sampled inside every calc, so
@@ -51,7 +53,7 @@
 // bank on the first calc, then run render jobs and close it on the last. Reopening it discards one-shot
 // work (including the color LUT). Deferring setup until the last calc also loses the water passes.
 // Workers execute the jobs, so they must see the same phase as the game thread.
-enum { DEFER_RENDER = 1, BANK_OPEN = 2 };
+enum { DEFER_RENDER = 1, BANK_OPEN = 2, SKIP_LOGIC = 4 };
 static unsigned calc_phase;
 
 // Replace ldrb w8, [x0, #0x7c] in the node dispatcher. Bit 0 skips only the delegate, leaving child
@@ -62,7 +64,8 @@ static void node_flags(Cpu *c) {
     unsigned phase = __atomic_load_n(&calc_phase, __ATOMIC_ACQUIRE);
     if (!phase || (c->x[8] & 1)) return;
     uint64_t fn = *(const uint64_t *)(node + 0x60);
-    if ((fn == MOD_MAIN_BASE + 0x34dd9e0 && (phase & BANK_OPEN)) ||
+    if ((fn == MOD_MAIN_BASE + 0x3e059a0 && (phase & SKIP_LOGIC)) ||
+        (fn == MOD_MAIN_BASE + 0x34dd9e0 && (phase & BANK_OPEN)) ||
         (fn == MOD_MAIN_BASE + 0x34de260 && (phase & DEFER_RENDER)))
         c->x[8] |= 1;
 }
@@ -72,6 +75,15 @@ static void node_flags(Cpu *c) {
 static void job_flags(Cpu *c) {
     unsigned phase = __atomic_load_n(&calc_phase, __ATOMIC_ACQUIRE);
     c->x[22] = phase & DEFER_RENDER ? 0 : *(const uint32_t *)(c->x[0] + 0x10);
+}
+
+static int draw_only;       // this frame ran no game step: the hand-off skips the post-draw game callback
+
+// Replace ldr x0, [x0, #0x18] in the post-draw render job 0x34e8f60, which the draw hand-off vt[0x110] runs. Zero takes
+// the job's own "no callback" exit. The callback (0x3e066a0 on 65536) runs a game job graph that shares its graph
+// object and a state word (+0xb30) with the game sequencer, so it must run once per game step, not once per frame.
+static void post_draw_obj(Cpu *c) {
+    c->x[0] = __atomic_load_n(&draw_only, __ATOMIC_ACQUIRE) ? 0 : *(const uint64_t *)(uintptr_t)(c->x[0] + 0x18);
 }
 
 static int tick_on;         // the patch set is on: calc_frame runs and the pacer follows the frame limit
@@ -104,7 +116,7 @@ static void limit_live(void) {
     }
     if (hz == limit_hz) return;
     limit_hz = hz;
-    const char *what = forced ? "the game runs fps/60 times too fast above 60" : "catch-up holds at most 60 fps";
+    const char *what = forced ? "the game runs fps/60 times too fast above 60" : "game speed stays 60 calcs a second";
     if (hz == LIMIT_NONE) rt_log("tick: frame limit none (unlimited); %s", what);
     else if (hz) rt_log("tick: frame limit %d fps%s%s", hz, hz > 60 ? "; " : "", hz > 60 ? what : "");
     else rt_log("tick: frame limit at the monitor's refresh rate; %s", what);
@@ -122,7 +134,7 @@ int raiders_tick_period(uint64_t *ns) {
         if (hz > 360) hz = 360;
         p = (uint64_t)(1e9 / hz + 0.5);
     }
-    *ns = !forced && p < PERIOD_NS ? PERIOD_NS : p;
+    *ns = p;
     return 1;
 }
 
@@ -133,8 +145,10 @@ static int frame_calcs(uint64_t now) {
         return 1;
     }
     int64_t owed = debt_ns + (int64_t)(now - last_ns);
-    int64_t n = (owed + (int64_t)PERIOD_NS / 2) / (int64_t)PERIOD_NS;   // rounded: 30 fps gives 2 every frame, not 1,2,2,..
-    if (n < 1) n = 1;
+    // Rounded: 30 fps gives 2 every frame, not 1,2,2,... Above 60 fps it gives 0 on some frames: a frame that renders
+    // the current state again (calc_frame).
+    int64_t n = (owed + (int64_t)PERIOD_NS / 2) / (int64_t)PERIOD_NS;
+    if (n < 0) n = 0;
     if (n > MAX_N) {
         debt_ns = 0;   // past the cap the game slows down rather than bursting later
         return MAX_N;
@@ -152,11 +166,12 @@ static void report(uint64_t now) {
     if (now - report_ns < REPORT_NS) return;
     double s = (double)(now - report_ns) / 1e9;
     uint64_t shown = __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED);
-    rt_log("tick: %.1f s: calc %llu (%.1f/s), procFrame %llu (%.1f/s), presents %.1f/s; n 1:%llu 2:%llu 3:%llu 4:%llu; "
-           "fw+0x34c above 1: %llu",
+    rt_log("tick: %.1f s: calc %llu (%.1f/s), procFrame %llu (%.1f/s), presents %.1f/s; "
+           "n 0:%llu 1:%llu 2:%llu 3:%llu 4:%llu; fw+0x34c above 1: %llu",
            s, (unsigned long long)calcs, calcs / s, (unsigned long long)frames, frames / s,
-           (double)(shown - report_frames0) / s, (unsigned long long)hist[1], (unsigned long long)hist[2],
-           (unsigned long long)hist[3], (unsigned long long)hist[4], (unsigned long long)speed_n_seen);
+           (double)(shown - report_frames0) / s, (unsigned long long)hist[0], (unsigned long long)hist[1],
+           (unsigned long long)hist[2], (unsigned long long)hist[3], (unsigned long long)hist[4],
+           (unsigned long long)speed_n_seen);
     memset(hist, 0, sizeof hist);
     calcs = frames = 0;
     report_ns = now;
@@ -171,6 +186,13 @@ static void calc_frame(Cpu *c) {
     uint64_t now = plat_now_ns();
     int n = frame_calcs(now);
     last_ns = now;
+    __atomic_store_n(&draw_only, n == 0, __ATOMIC_RELEASE);
+    if (!n) {
+        // No game step this frame: render setup, jobs and finalization run on the current state, without the game
+        // sequencer; the hand-off then skips the post-draw game callback (post_draw_obj).
+        __atomic_store_n(&calc_phase, SKIP_LOGIC, __ATOMIC_RELEASE);
+        rt_call(c, calc, 1, fw);
+    }
     for (int i = 0; i < n; i++) {
         uint32_t speed_n = *(const volatile uint32_t *)(uintptr_t)(fw + 0x34c);
         if (speed_n > 1 && speed_n_seen++ < 8)
@@ -198,6 +220,7 @@ void raiders_tick_init(void) {
     rt_register_host(page + 0x10, calc_frame);
     rt_register_host(page + 0x20, node_flags);
     rt_register_host(page + 0x30, job_flags);
+    rt_register_host(page + 0x40, post_draw_obj);
     if (forced) rt_log("tick: Raiders fixed tick on, %d calcs every frame (forced)%s", forced, slow_ms ? ", slow test" : "");
     else rt_log("tick: Raiders fixed tick on, catch-up to 60 calcs a second, at most %d a frame%s", MAX_N,
                 slow_ms ? ", slow test" : "");
