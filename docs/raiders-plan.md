@@ -197,11 +197,22 @@ Each one cost a session; they are listed so the next one does not repeat the sea
   table with that heap at 2.5 times its size (`resolution.c` `RAIDERS_DTA_EXTRA_KIB`, 768000 KiB) and `memory.c` adds the
   same to the application pool, so no other heap shrinks. Enlarging only the pool size the module setup reads
   (`main+34deff0`) does not work: the heap cannot hold it and the game stops at start.
-- **Game speed below 60 fps (not fixed).** The frame object (x19 at `main+0x31b90a8`) holds a target rate at `+0x2b0`,
-  fixed at 60 (`+0x2b8`), from which the game takes its step, 60 / rate (float at `main+0x4d24ef0`). Writing the real
-  frame rate there keeps walking and animations at the clock's speed but breaks the physics: at 30 the held jump rises
-  about twice as high, its gravity being per frame, and shots fly too far. A fix has to run the game's logic at 60
-  steps a second, not lengthen the step.
+- **Game speed below 60 fps (experimental fixed tick, off by default).** The frame object (x19 at `main+0x31b90a8`)
+  holds a target rate at `+0x2b0`, fixed at 60 (`+0x2b8`), from which the game takes its step, 60 / rate (float at
+  `main+0x4d24ef0`). Writing the real frame rate there keeps walking and animations at the clock's speed but breaks the
+  physics: at 30 the held jump rises about twice as high, its gravity being per frame, and shots fly too far. A fix has
+  to run the game's logic at 60 steps a second, not lengthen the step. `raiders_tick` (`TOTK_RAIDERS_TICK`) does that:
+  `recomp/raiders_timing.py` (set `raiderstick`) points the calc call of sead's procFrame (vt[0xf0] of the framework)
+  at a host function, and `runtime/raiders_tick.c` runs the game's own calc there. `auto` runs as many calcs as keep 60
+  a second (at most 4 per shown frame, the debt forgotten after a 0.25 s gap such as a load); `2` to `4` force that many
+  every frame; `once` runs one through the hook (the baseline for comparisons). Render setup runs on the first calc of
+  a frame and render jobs and finalization on the last, so a frame with several calcs still draws one consistent
+  picture. `TOTK_RAIDERS_TICK_SLOW=<ms>` sleeps before every frame's calcs, to test low frame rates unattended. A
+  `tick:` line every 5 s gives calcs and frames per second. The routines are found by fingerprint on 65536; an update
+  that changes them leaves the hook off (a line in the gen log). Known issues: the extra calcs of a frame read the same
+  input sample; the world clock (`--seconds`, timed script lines) still counts presented frames, not calcs; audio
+  crackling has been reported in long sessions with the tick on and an uncapped frame rate, not yet narrowed down to
+  either; checked on the title scene and in play sessions at about 27 and 60 fps, not across every mission.
 - **Mods** (`mods` next to `romfs-index.bin`, or `TOTK_MODS`; 0 turns them off): `romfs.c` `mods_load` adds each
   `mods/<mod>/romfs` to the RomFS overlays without a manifest; of two mods' files, the later folder name wins.
 
