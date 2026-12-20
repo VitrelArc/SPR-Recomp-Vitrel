@@ -670,6 +670,14 @@ def main():
             print(f'Raiders direct mouse camera unavailable: {error}', flush=True)
         else:
             print(f'Raiders direct mouse camera: all six sites matched, pitch map at {pitch_map:#x}', flush=True)
+        import raiders_timing   # Raiders fixed-tick hook: set raiderstick, off unless TOTK_RAIDERS_TICK
+        try:
+            timing, proc_frame = raiders_timing.resolve(args.exefs / 'main', mods)
+            table = raiders_timing.merge(table, timing, mods)
+        except patches.PatchError as error:
+            print(f'Raiders fixed tick unavailable: {error}', flush=True)
+        else:
+            print(f'Raiders fixed tick: procFrame at {proc_frame:#x}', flush=True)
     patch_header = patches.header_text(table, GENERATED_MARKER)
     if pitch_map:
         patch_header += f'#define RT_RAIDERS_PITCH_MAP {pitch_map:#x}ull\n'
