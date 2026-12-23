@@ -199,10 +199,8 @@ static void svc_body(Cpu *c, uint32_t imm, uint64_t pc) {
             x[0] = 0xCC01u;   // InvalidAddress
             return;
         }
-        if (!plat_mem_commit(x[1], (size_t)x[2])) {
-            x[0] = KERN_R_INVALID_STATE_MEM;
-            return;
-        }
+        uint32_t r = on_main_stack(x[1], x[2]) ? KERN_R_INVALID_STATE_MEM : mem_map_shared(x[1], x[2], (uint32_t)x[3]);
+        if (r) { x[0] = r; return; }
         memcpy((void *)(uintptr_t)x[1], (const void *)(uintptr_t)tm->addr, (size_t)x[2]);
         x[0] = R_OK;
         return;

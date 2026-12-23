@@ -56,10 +56,11 @@ static uint64_t alias_page_count = ALIAS_PAGES;   // pages of the alias region a
 #define DEFAULT_POOL (9 * GiB)
 #define SYSTEM_RESOURCE_BUDGET (32ull << 20)
 #define MAX_STACK_MAPS 4096
+#define MAX_SHARED_MAPS 16
 #define REEXEC_LIMIT 20
 
 // Horizon memory states, permissions, attributes and results used here.
-enum { ST_FREE = 0, ST_CODE = 3, ST_CODEDATA = 4, ST_NORMAL = 5, ST_STACK = 0xB, ST_THREADLOCAL = 0xC,
+enum { ST_FREE = 0, ST_CODE = 3, ST_CODEDATA = 4, ST_NORMAL = 5, ST_SHARED = 6, ST_STACK = 0xB, ST_THREADLOCAL = 0xC,
        ST_INACCESSIBLE = 0x10 };
 enum { PERM_NONE = 0, PERM_R = 1, PERM_RW = 3, PERM_RX = 5 };
 enum { ATTR_PERMISSION_LOCKED = 16 };
@@ -79,6 +80,9 @@ static uint8_t *alias_pages;        // 1 per mapped 4 KiB page of the alias regi
 typedef struct { uint64_t dst, src, size; } StackMap;
 static StackMap stack_maps[MAX_STACK_MAPS];
 static unsigned nstack_maps;
+typedef struct { uint64_t base, size; uint32_t perm; } SharedMap;
+static SharedMap shared_maps[MAX_SHARED_MAPS];   // never removed: UnmapSharedMemory keeps the pages (svc.c)
+static unsigned nshared_maps;
 static uint8_t *module_perm[MOD_COUNT];   // per data page of each module: perm | ATTR_PERMISSION_LOCKED
 
 static uint64_t align_up(uint64_t v, uint64_t a) { return (v + a - 1) & ~(a - 1); }
@@ -197,12 +201,16 @@ static int thaw_fault(uint64_t a) {
 }
 
 // Mapping changes thaw the regions they touch and run under frz_lock, so no freeze sees them half done.
-static void commit(uint64_t a, uint64_t n, const char *what) {
+static int try_commit(uint64_t a, uint64_t n) {
     plat_mutex_lock(&frz_lock);
     thaw_range_locked(a, n, 3);
     int ok = !n || plat_mem_commit(a, n);
     plat_mutex_unlock(&frz_lock);
-    if (!ok) rt_fatal("memory: commit %s %#llx+%#llx failed", what, (unsigned long long)a, (unsigned long long)n);
+    return ok;
+}
+
+static void commit(uint64_t a, uint64_t n, const char *what) {
+    if (!try_commit(a, n)) rt_fatal("memory: commit %s %#llx+%#llx failed", what, (unsigned long long)a, (unsigned long long)n);
 }
 
 static void decommit(uint64_t a, uint64_t n, const char *what) {
@@ -483,6 +491,11 @@ static uint32_t stack_move(int unmap, uint64_t dst, uint64_t src, uint64_t n) {
                 r = R_INVALID_REGION;
                 goto out;
             }
+        for (unsigned i = 0; i < nshared_maps; i++)
+            if (overlaps(dst, n, shared_maps[i].base, shared_maps[i].size)) {
+                r = R_INVALID_STATE;
+                goto out;
+            }
         commit(dst, n, "moved stack");
         memcpy((void *)(uintptr_t)dst, (const void *)(uintptr_t)src, n);
         protect(src, n, PLAT_PROT_NONE, "moved stack source");
@@ -495,6 +508,21 @@ out:
 
 uint32_t mem_map(uint64_t dst, uint64_t src, uint64_t n) { return stack_move(0, dst, src, n); }
 uint32_t mem_unmap(uint64_t dst, uint64_t src, uint64_t n) { return stack_move(1, dst, src, n); }
+
+// ---- 0x13 MapSharedMemory: the pages at an address the SDK drew at random from the free ranges of the stack region.
+// The range is kept, so QueryMemory reports it and no thread stack lands on it: unmapping such a stack released HID's
+// pages, and the next read of the touch screen state faulted.
+uint32_t mem_map_shared(uint64_t a, uint64_t n, uint32_t perm) {
+    if (!n || ((a | n) & (PAGE - 1))) return R_INVALID_ADDRESS;
+    plat_mutex_lock(&lock);
+    int taken = nshared_maps == MAX_SHARED_MAPS || overlaps(a, n, L.heap.base, heap_size);
+    for (unsigned i = 0; i < nstack_maps; i++) taken |= overlaps(a, n, stack_maps[i].dst, stack_maps[i].size);
+    for (unsigned i = 0; i < nshared_maps; i++) taken |= overlaps(a, n, shared_maps[i].base, shared_maps[i].size);
+    uint32_t r = taken || !try_commit(a, n) ? R_INVALID_STATE : R_OK;
+    if (!r) shared_maps[nshared_maps++] = (SharedMap){a, n, perm};
+    plat_mutex_unlock(&lock);
+    return r;
+}
 
 // ---- 0x2C/0x2D MapPhysicalMemory, UnmapPhysicalMemory. Horizon maps only the still-unmapped pages of the range and
 // leaves mapped pages and their contents alone; TotK's heaps grow by re-mapping ranges they partly own.
@@ -663,6 +691,18 @@ uint32_t mem_query(uint64_t a, RtMemoryInfo *out) {
         if (b > a && b < hi) hi = b;
         r.base = lo;
         r.size = hi - lo;
+    }
+    for (unsigned i = 0; i < nshared_maps; i++) {
+        const SharedMap *m = &shared_maps[i];
+        uint64_t end = m->base + m->size, rend = r.base + r.size;
+        if (a >= m->base && a < end) {
+            r = (RtMemoryInfo){.base = m->base, .size = m->size, .state = ST_SHARED, .perm = m->perm};
+            break;
+        }
+        if (r.state != ST_FREE) continue;
+        if (end <= a && end > r.base) r.base = end;
+        if (m->base > a && m->base < rend) rend = m->base;
+        r.size = rend - r.base;
     }
     plat_mutex_unlock_shared(&lock);
     if (out) *out = r;
