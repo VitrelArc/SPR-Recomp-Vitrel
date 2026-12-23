@@ -79,6 +79,17 @@ static void job_flags(Cpu *c) {
     c->x[22] = phase & DEFER_RENDER ? 0 : *(const uint32_t *)(c->x[0] + 0x10);
 }
 
+// Replace ldr w8, [x0, #0x40] in the acquire of a GPU counter query, 0x11cb530: the count of free queries in the ring.
+// Zero takes the routine's own "none free" exit, and every caller then draws without counting. The jobs of a deferred
+// step still record, but nothing submits what they record, so a query taken there is never reported. The reader
+// 0x11cb3c0 takes reports in order, so that query then holds up its ring of three for good. The game asks for the ink
+// under the player this way each step (0x2afe3e0 reads the last answer, 0x2b15ce0 records the next request) with two
+// rings by turns: one lost query in each left the last answer standing, on the ink or off it, wherever the player went.
+static void query_free(Cpu *c) {
+    unsigned phase = __atomic_load_n(&calc_phase, __ATOMIC_ACQUIRE);
+    c->x[8] = phase & DEFER_RENDER ? 0 : *(const uint32_t *)(c->x[0] + 0x40);
+}
+
 static int draw_only;       // this frame ran no game step: the hand-off skips the post-draw game callback
 
 // Replace ldr x0, [x0, #0x18] in the post-draw render job 0x34e8f60, which the draw hand-off vt[0x110] runs. Zero takes
@@ -335,6 +346,7 @@ void raiders_tick_init(void) {
     rt_register_host(page + 0x360, job_flags);
     rt_register_host(page + 0x370, post_draw_obj);
     rt_register_host(page + 0x380, present_wait);
+    rt_register_host(page + 0x390, query_free);
     if (forced) rt_log("tick: Raiders fixed tick on, %d calcs every frame (forced)%s", forced, slow_ms ? ", slow test" : "");
     else rt_log("tick: Raiders fixed tick on, catch-up to 60 calcs a second, at most %d a frame%s", MAX_N,
                 slow_ms ? ", slow test" : "");

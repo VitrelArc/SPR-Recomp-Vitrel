@@ -16,7 +16,7 @@ static const char *mode = "auto", *limit = "display";
 static double refresh = 360;
 static unsigned version;
 static int async_replay, drains;
-static GuestFn host[5];      // calc, node flags, job flags, post-draw object, present wait
+static GuestFn host[6];      // calc, node flags, job flags, post-draw object, present wait, free counter queries
 static uint64_t page[0x100];
 GfxStats gfx_counters;
 
@@ -43,6 +43,24 @@ static int steps, waits;     // calls of the step and of WaitEvent in the frame
 static int wait_before;      // steps already run at the first WaitEvent
 static uint64_t event;       // the event the next WaitEvent has to name
 
+// The ground query as the game keeps it: two rings of three GPU counter queries used by turns. Each step reads the
+// finished ones of one ring in order, then records a request into the other. A deferred step's commands are dropped.
+static struct { int pending[3], n; } ring[2];   // pending: 1 when the commands that report it were submitted
+static int ring_at, answers;
+
+static void ground_query(unsigned phase) {
+    int *p = ring[ring_at].pending, *n = &ring[ring_at].n;
+    while (*n && p[0]) p[0] = p[1], p[1] = p[2], --*n, answers++;
+    ring_at ^= 1;
+    p = ring[ring_at].pending, n = &ring[ring_at].n;
+    uint32_t obj[0x20] = {[0x10] = (uint32_t)(3 - *n), [0x0c] = 0xbad};
+    Cpu c = {0};
+    c.x[0] = (uint64_t)(uintptr_t)obj, c.x[8] = 0xbad;
+    host[5](&c);
+    CHECK(c.x[8] == (phase & DEFER_RENDER ? 0 : obj[0x10]) && c.x[0] == (uint64_t)(uintptr_t)obj);
+    if (c.x[8]) p[(*n)++] = !(phase & DEFER_RENDER);
+}
+
 // What the game's own code sees inside a step: which delegates the MethodTree dispatcher skips, and the job mask.
 static void guest_step(unsigned phase) {
     static const struct { uint64_t fn; unsigned skipped_in; } node[] = {
@@ -63,6 +81,7 @@ static void guest_step(unsigned phase) {
     c.x[0] = (uint64_t)(uintptr_t)mask;
     host[2](&c);
     CHECK(c.x[22] == (phase & DEFER_RENDER ? 0 : 0x5a));
+    if (!(phase & SKIP_LOGIC)) ground_query(phase);
 }
 
 void gfx_replay_before_catchup(void) {   // after the prior present is known done, before the second step
@@ -256,6 +275,28 @@ static void test_wait(void) {
     CHECK(step(39 * MS) >= 2 && waits == 0);
 }
 
+// ---- the ground query keeps answering at every frame rate, and after every change of rate
+static void test_query(void) {
+    static const int gap_us[] = {16667, 33333, 16667, 50000, 33333, 66667, 8333, 33333, 25000};
+    memset(ring, 0, sizeof ring), ring_at = 0;
+    start("auto", "unlimited");
+    for (int round = 0; round < 40; round++)
+        for (size_t k = 0; k < sizeof gap_us / sizeof *gap_us; k++) {
+            answers = 0;
+            int frames_n = 20 + (int)(rnd() % 7);   // an odd or even number of steps, so the turn of the rings changes
+            for (int i = 0; i < frames_n; i++) step((uint64_t)gap_us[k] * 1000);
+            CHECK(answers >= frames_n / 3);
+        }
+    for (int i = 0; i < 2; i++) CHECK(ring[i].n < 3);
+    for (int n = 2; n <= MAX_N; n++) {
+        char m[2] = {(char)('0' + n), 0};
+        start(m, "unlimited");
+        answers = 0;
+        for (int i = 0; i < 100; i++) step(33333333);
+        CHECK(answers >= 98);   // one a frame
+    }
+}
+
 // ---- draw-only frames
 static void test_draw_only(void) {
     start("auto", "unlimited");
@@ -288,6 +329,7 @@ int main(void) {
     test_limits();
     test_forced();
     test_wait();
+    test_query();
     test_draw_only();
     printf("raiders_tick: %d checks, %d failed\n", checks, fails);
     return fails != 0;
