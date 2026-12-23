@@ -67,7 +67,7 @@ more than 2 ms off, the 99th percentile) and the time the present calls of a job
 - Experimental: artifacts around fast or occluded motion are expected.
 - Under FIFO it needs a display of at least 2.1 times the game's rate; a 60 Hz or 120 Hz display gets no made frames
   at a game rate of 60.
-- The performance overlay's frame rate counts game frames only; the `fg:` line gives the shown rate.
+- The performance overlay's frame rate counts game frames only; while frames are being made it adds the shown rate next to it, as the `fg:` line does.
 
 ## Attribution
 
