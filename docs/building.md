@@ -121,6 +121,7 @@ change passes these, all run with `.venv`:
 | `tests\diff\func.py` | whole functions as the generator emits them, loops, jump tables and calls included (calls go to a stub that checks the registers at the call) | yes |
 | `tests\flags_check.py` | the function-local flag helpers of `runtime\cpu.h` against its packed ones | no |
 | `tests\excl_mt.py` | the exclusive monitor helpers under contention and ABA, on several threads | no |
+| `tests\vk_ub_batch_test.py --cc <clang>` | the batching of deferred uniform updates (`runtime/vk_ub_batch.h` and its flush in `vk_exec_draw.c`) against the one-copy-per-update path on synthetic pools | no |
 | `tests\codec_abi_test.py`, `tests\jcms_abi_test.py`, `tests\system_services_test.py`, `tests\nvn_version_test.py` | the `nn::codec` VP9 ABI, the Jcms peripheral stubs, the system service host bindings and the NVN minor version per target | no |
 | `tests\input_script_test.py --cc <clang>` | the scripted input parser and scheduler (`runtime/input_script.c`) on synthetic clocks: ticks, timed events, holds, mixed scripts, the landing summary | no |
 | `tests\raiders_tick_test.py --cc <clang>` | the Raiders fixed tick (`runtime/raiders_tick.c`) on a synthetic clock: steps per frame, step phases, stalls, the catch-up present wait and the draw-only frame's rules | no |
