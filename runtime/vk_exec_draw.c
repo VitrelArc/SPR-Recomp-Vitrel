@@ -29,6 +29,7 @@
 #include "nvn_indirect_reset.h"
 #include "vk.h"
 #include "vk_exec.h"
+#include "vk_ub_batch.h"
 #include "raiders_upscale_spv.h"
 #include "platform/platform.h"
 
@@ -1242,7 +1243,7 @@ static int ubo_ptr_res(const GfxShaderRes *r) {
 static struct {
     uint64_t fence;                      // the submission the entries belong to
     uint32_t n;                          // updates noted in it
-    struct { uint64_t lo, hi; const uint8_t *data; } u[UPD_N];
+    UbUpdate u[UPD_N];
 } UPD;
 
 // Deferred uniform updates (Splatoon Raiders issues about 1,250 per frame). NVN applies UpdateUniformBuffer in
@@ -1373,8 +1374,71 @@ static int ub_shadow(VkExec *ex, uint64_t addr, uint64_t n, VkDescriptorBufferIn
     return 1;
 }
 
-// The deferred updates into memory, in order (vk_exec.c barrier_to, outside a pass). Records a barrier after the
-// earlier draws, then the copies; barrier_to's own full barrier follows them.
+// Only the final bytes of a flush are visible after its closing barrier. Leave the update log for ub_shadow
+// and ubo_ptr alone. Return the number of consecutive writes packed into one copy, or zero to copy one
+// update the usual way. Stop at a change of mapping or a size limit and let the flush order the next copy.
+static unsigned ub_copy_batch(VkExec *ex, uint32_t first, uint32_t *retry) {
+    if (UPD.n > UPD_N || first + 1 >= UPD.n) return 0;
+    // Replay is serialized like UPD. Keep both bounded arrays off the submitting thread's stack.
+    static UbBatch batch;
+    static VkBufferCopy copies[UB_BATCH_RANGES];
+    batch.count = 0;
+    VkMemSpan root = {0};
+    uint64_t base = 0, bytes = 0;
+    uint32_t end = first;
+    for (; end < UPD.n && UBD.deferred[end]; end++) {
+        const UbUpdate *u = &UPD.u[end];
+        VkMemSpan sp;
+        uint64_t n = u->hi - u->lo;
+        if (!u->data || !n || n > UB_BATCH_BYTES - bytes ||
+            !vk_mem_resolve(u->lo, n, &sp) || !sp.pool || sp.alloc || !sp.buffer ||
+            sp.avail < n || sp.offset > u->lo || (sp.offset & 3)) break;
+        if (end == first) root = sp, base = u->lo - sp.offset;
+        if (sp.pool != root.pool || sp.buffer != root.buffer || u->lo - sp.offset != base ||
+            !ub_batch_add(&batch, u->lo, u->hi)) break;
+        bytes += n;
+    }
+    *retry = end;   // if a merged lookup fails, do not rescan the same run for each fallback copy
+    unsigned count = end - first;
+    if (count < 2 || !ub_batch_layout(&batch)) return 0;
+    // A wider lookup can select a different pool when registrations overlap.
+    for (unsigned i = 0; i < batch.count; i++) {
+        const UbRange *r = &batch.ranges[i];
+        VkMemSpan sp;
+        uint64_t n = r->hi - r->lo;
+        if (!vk_mem_resolve(r->lo, n, &sp) || sp.pool != root.pool || sp.buffer != root.buffer ||
+            sp.offset != r->lo - base || sp.avail < n) return 0;
+        copies[i] = (VkBufferCopy){r->offset, sp.offset, n};
+    }
+
+    VkBuffer src;
+    VkDeviceSize off;
+    uint8_t *dst = scratch(ex, batch.bytes, &src, &off);
+    if (!ub_batch_pack(&batch, UPD.u + first, count, dst)) return 0;
+    CbRes *res = cb_res(ex);
+    Chunk *chunk = &res->chunks[res->nchunks - 1];
+    if (vmaFlushAllocation(vk_ctx()->vma, chunk->alloc, off, batch.bytes) != VK_SUCCESS)
+        rt_fatal("vk: flushing deferred uniform data failed");
+    VK_MEM_PICK(root);
+    if (!root.buffer || src == root.buffer) return 0;
+    for (unsigned i = 0; i < batch.count; i++) copies[i].srcOffset += off;
+    vkCmdCopyBuffer(ex->cb, src, root.buffer, batch.count, copies);
+    for (unsigned i = 0; i < batch.count; i++) {
+        VkMemSpan sp = root;
+        sp.offset = copies[i].dstOffset;
+        sp.avail = copies[i].size;
+        vk_mem_gpu_wrote(&sp, copies[i].size);
+        if (UPD.n >= UPD_N - 1) vk_usnap_drop(batch.ranges[i].lo, copies[i].size);
+        else vk_usnap_note_write(batch.ranges[i].lo, copies[i].size);
+    }
+    vk_mem_count(root.cls, VK_MUSE_GPU_WRITE, batch.bytes);
+    // Keep the original range keys and first-write order for completion callbacks and shadow storage.
+    for (uint32_t i = first; i < end; i++) note_written(ex, UPD.u[i].lo, UPD.u[i].hi - UPD.u[i].lo);
+    memset(UBD.deferred + first, 0, count);
+    return count;
+}
+
+// Flush outside a pass (vk_exec.c barrier_to). Its full barrier follows these copies.
 void vk_exec_ub_flush(VkExec *ex) {
     if (!UBD.pending || UBD.fence != ex->fence || UPD.fence != ex->fence) return;
     VkMemoryBarrier2 mb = {.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
@@ -1384,8 +1448,26 @@ void vk_exec_ub_flush(VkExec *ex) {
                            .dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT};
     VkDependencyInfo di = {.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO, .memoryBarrierCount = 1, .pMemoryBarriers = &mb};
     vkCmdPipelineBarrier2(ex->cb, &di);   // earlier draws are done with the old contents
+    // TOTK_UB_BATCH=0 keeps the original sequence, "ab" alternates with it.
+    static int mode = -1;
+    if (mode < 0) mode = !strcmp(rt_game_target, "raiders") ? rt_knob("UB_BATCH", "1") : 0;
+    int batch = UBD.pending > 1 && RT_KNOB_ON(mode), prior = 0;
+    uint32_t retry = UBD.flushed;
+    mb.srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
+    mb.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
     for (uint32_t i = UBD.flushed; i < UPD.n; i++) {
         if (!UBD.deferred[i % UPD_N]) continue;
+        if (batch) {
+            // Two batches or single-copy fallbacks can write the same bytes. Command order alone
+            // does not resolve that write-after-write hazard. A single batch needs no extra barrier.
+            if (prior) vkCmdPipelineBarrier2(ex->cb, &di);
+            prior = 1;
+            unsigned count = i >= retry ? ub_copy_batch(ex, i, &retry) : 0;
+            if (count) {
+                i += count - 1;
+                continue;
+            }
+        }
         UBD.deferred[i % UPD_N] = 0;
         const typeof(UPD.u[0]) *e = &UPD.u[i % UPD_N];
         uint64_t size = e->hi - e->lo;
