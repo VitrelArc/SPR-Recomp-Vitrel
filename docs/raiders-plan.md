@@ -134,7 +134,13 @@ Each one cost a session; they are listed so the next one does not repeat the sea
   `DKB_VERTEX_REPACK_ALL=1` repacks every stream of up to 4096 vertices and `=2` also moves every attribute: tests of
   the copies on NVIDIA (the title screen renders unchanged with both, at about 1 fps). The log names each repacked
   layout once ("vertex stream ... repacked"), the frame log (`TOTK_TRACE=gfx`) counts the draws ("vertex repacks").
-  Not yet confirmed on an AMD GPU.
+  On an RX 9070 XT, black strips in Chowda Buried Ruins appear without the copy and are gone with it.
+- **The raid fog's mesh is not copied.** The ground fog (`vs 2861ea9dd7b8fbfb`, `fs 18396978352433f9`) draws up to 43,644
+  vertices of 16 bytes: a position and one weight. The game declares the weight as RGBA32F at offset 12, so three of its
+  components are the next vertex's position, and the shader reads only the first. The check above took that as a layout
+  to repair and copied the mesh in 87,288 regions before every draw, about 9 ms of GPU time a frame. Now an aligned
+  attribute that runs past its vertex only with components the shader does not read (`spirv_input_components`) gets a
+  format without them, here R32F, and needs no copy. `TOTK_VERTEX_NARROW=0` copies it again, `ab` alternates.
 - **The AMD device faults: BC stand-ins that are not whole blocks (issues #28, #55, #59, #61; probably #5 too).**
   Every AMD Windows crash log ends a few draws after a 2D BC render target is drawn through a stand-in whose level is
   not a multiple of 4 texels (1370x1675 through 343x419, 724x834 through 181x209, 1590x1875), with a device fault

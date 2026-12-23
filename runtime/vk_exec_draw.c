@@ -2760,6 +2760,10 @@ static void record_fixed(VkExec *ex) {
 // the GPU, between the pass's end and its restart (as feedback_snapshot does), so it reads what the GPU sees, mirrors
 // included. TOTK_VERTEX_REPACK: 1 by default on AMD's drivers other than RADV (which reads these vertices correctly,
 // #39 and #46 show none of it), 0 elsewhere.
+// The raids' ground fog draws a mesh of up to 43,644 vertices whose 16 bytes are a position and one weight. The game
+// declares the weight as four floats at offset 12, three of them the next vertex's position, and the shader reads one.
+// Copying that mesh took two regions per vertex and about 9 ms of GPU time a frame on an RX 9070 XT, so such an
+// attribute is read with the components in use instead (vk_pipeline_vertex_repack, TOTK_VERTEX_NARROW).
 enum { VR_CACHE = 32, VR_MAX_REGIONS = 1u << 17 };
 static struct { uint64_t addr, key; VkDeviceSize size; VkBuffer buf; VmaAllocation alloc; uint64_t used; } vr_cache[VR_CACHE];
 static int vr_n;
@@ -2828,7 +2832,18 @@ static void vertex_repack(VkExec *ex, VkPipeState *s) {
     VkVtxRepack r;
     static int all = -1;   // DKB_VERTEX_REPACK_ALL=1: every stream, =2 every attribute moved too (tests of the copies)
     if (all < 0) all = getenv("DKB_VERTEX_REPACK_ALL") ? atoi(getenv("DKB_VERTEX_REPACK_ALL")) : 0;
-    if (!vk_pipeline_vertex_repack(&t, addr, all, &r)) return;
+    static int narrow = -1;   // TOTK_VERTEX_NARROW=0: copy such streams too
+    if (narrow < 0) narrow = rt_knob("VERTEX_NARROW", "1");
+    if (!vk_pipeline_vertex_repack(&t, addr, all, RT_KNOB_ON(narrow), &r)) {
+        if (r.narrowed) {
+            static int told;
+            if (!told++) rt_log("vk: vertex attributes %#x of vs %016llx run past their vertex with components it does not "
+                                "read: read without them, not copied (TOTK_VERTEX_NARROW)", r.narrowed,
+                                (unsigned long long)gfx_shader_spirv_fnv(s->vs));
+            *s = t;
+        }
+        return;
+    }
     VkMemSpan sp[16];
     VkDeviceSize n[16];
     uint32_t cnt[16];

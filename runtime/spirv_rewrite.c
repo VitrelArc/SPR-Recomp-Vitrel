@@ -562,3 +562,49 @@ out:
     free(count), free(query), free(intt);
     return o;
 }
+
+uint32_t spirv_input_components(const uint32_t *w, uint64_t n, uint32_t location) {
+    enum { OP_LINE = 8, OP_EXT_INST = 12, OP_LOAD = 61, OP_ACCESS_CHAIN = 65, OP_IN_BOUNDS_ACCESS_CHAIN = 66,
+           OP_SHUFFLE = 79, OP_EXTRACT = 81, OP_INSERT = 82, SC_IN = 1, DEC_COMP = 31, EVERY = 15 };
+    if (n < 5) return EVERY;
+    uint32_t bound = w[3], var = 0, mask = 0;
+    if (bound > (1u << 20)) return EVERY;
+    uint8_t *at = calloc(bound, 1), *value = calloc(bound, 1);   // ids decorated with the Location; constants 0 to 3, + 1
+    if (!at || !value) goto every;
+    int body = 0;
+    for (uint64_t i = 5; i < n;) {
+        uint32_t op = w[i] & 0xffff, len = w[i] >> 16;
+        if (!len || i + len > n) goto every;
+        const uint32_t *a = w + i + 1;
+        uint32_t first = 0, last = len - 1;   // operands of a function's instruction that may name the Input
+        i += len;
+        if (op == SPV_OP_FUNCTION) body = 1;
+        if (!body) {
+            if (op == SPV_OP_DECORATE && len >= 4 && a[0] < bound && a[1] == SPV_DEC_LOCATION && a[2] == location) at[a[0]] |= 1;
+            else if (op == SPV_OP_DECORATE && len >= 4 && a[0] < bound && a[1] == DEC_COMP) at[a[0]] |= 2;
+            else if (op == SPV_OP_CONSTANT && len == 4 && a[1] < bound && a[2] < 4) value[a[1]] = (uint8_t)(a[2] + 1);
+            else if (op == SPV_OP_VARIABLE && len >= 4 && a[1] < bound && a[2] == SC_IN && at[a[1]] & 1) {
+                if (var || at[a[1]] != 1) goto every;   // two Inputs share the Location, or it starts at another component
+                var = a[1];
+            }
+            continue;
+        }
+        if (!var) break;
+        if ((op == OP_ACCESS_CHAIN || op == OP_IN_BOUNDS_ACCESS_CHAIN) && len == 5 && a[2] == var) {
+            if (a[3] >= bound || !value[a[3]]) goto every;   // a component chosen while the shader runs
+            mask |= 1u << (value[a[3]] - 1);
+            continue;
+        }
+        if (op == OP_LINE) continue;
+        if (op == OP_EXT_INST) first = 4;   // literals (an instruction number, indices) can equal the Input's id
+        else if (op == OP_LOAD || op == OP_EXTRACT) first = 2, last = 3;
+        else if (op == OP_SHUFFLE || op == OP_INSERT) first = 2, last = 4;
+        for (uint32_t k = first; k < last && k < len - 1; k++)
+            if (a[k] == var) goto every;
+    }
+    free(at), free(value);
+    return var ? mask : EVERY;
+every:
+    free(at), free(value);
+    return EVERY;
+}

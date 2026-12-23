@@ -683,7 +683,29 @@ static uint32_t vtx_align(VkFormat f, uint32_t n, int dword) {
     return 1;
 }
 
-uint32_t vk_pipeline_vertex_repack(VkPipeState *s, const uint64_t addr[16], int all, VkVtxRepack *r) {
+// The components of the attribute at Location l the vertex shader reads. A draw asks again every frame, so the answers
+// are kept; only the render thread asks.
+static uint32_t vtx_components(const GfxShader *vs, uint32_t l) {
+    static struct { uint64_t key; uint32_t mask; } kept[64];
+    uint64_t key = (gfx_shader_spirv_fnv(vs) ^ l) | 1ull << 63, words = 0;
+    uint32_t at = (uint32_t)(key ^ key >> 17) % 64;
+    if (kept[at].key != key) {
+        const uint32_t *w = gfx_shader_spirv(vs, &words);
+        kept[at].mask = w ? spirv_input_components(w, words, l) : 15;
+        kept[at].key = key;
+    }
+    return kept[at].mask;
+}
+
+// The NVN format with the first n of the 32-bit components of fmt, or 0 when fmt has other components.
+static uint32_t vtx_narrow_format(uint32_t fmt, uint32_t n) {
+    static const uint8_t first[4] = {NVN_FORMAT_R32F, NVN_FORMAT_RG32F, NVN_FORMAT_RGB32F, NVN_FORMAT_RGBA32F};
+    for (int c = 1; c < 4; c++)   // each is followed by its unsigned and signed integer form
+        if (fmt >= first[c] && fmt < first[c] + 3u) return n && n <= (uint32_t)c ? first[n - 1] + fmt - first[c] : 0;
+    return 0;
+}
+
+uint32_t vk_pipeline_vertex_repack(VkPipeState *s, const uint64_t addr[16], int all, int narrow, VkVtxRepack *r) {
     memset(r, 0, sizeof *r);
     if (!s->vs) return 0;
     GfxShaderIo io[32];
@@ -701,6 +723,15 @@ uint32_t vk_pipeline_vertex_repack(VkPipeState *s, const uint64_t addr[16], int 
         bytes[l] = n, align[l] = vtx_align(f, n, dword);
         uint32_t st = s->vstream[va[l].stream].stride, a = align[l];
         if (!st) continue;   // one value for every vertex: left as it is
+        if (narrow && !all && va[l].offset + n > st) {
+            uint32_t mask = vtx_components(s->vs, (uint32_t)l), comps = mask & 8 ? 4 : mask & 4 ? 3 : mask & 2 ? 2 : 1;
+            uint32_t fmt = vtx_narrow_format(va[l].fmt, comps);
+            if (fmt && va[l].offset + 4 * comps <= st) {
+                r->narrowed |= 1u << l;
+                va[l].fmt = fmt, bytes[l] = n = 4 * comps;
+                memcpy(&s->vattr[l], &va[l], sizeof va[l]);
+            }
+        }
         if (all || st % a || va[l].offset % a || addr[va[l].stream] % a || va[l].offset + n > st) want |= 1u << va[l].stream;
     }
     for (uint32_t b = 0; b < 16; b++) {

@@ -32,6 +32,9 @@ uint32_t *spirv_fixup(const uint32_t *w, uint64_t n, uint64_t *out_n, uint32_t c
 // Image size queries read past their components (invalid SPIR-V that crashes RADV) read the constant 1 instead; NULL
 // when there are none. *fixed: how many reads were rewritten.
 uint32_t *spirv_fix_query_extract(const uint32_t *w, uint64_t n, uint64_t *out_n, unsigned *fixed);
+// The components of the Input at a Location that the module reads, as a mask (bit 0 is x). 15 whenever a use is not a
+// plain read of one constant component, so a clear bit means the value cannot matter; 0 when nothing reads the Input.
+uint32_t spirv_input_components(const uint32_t *w, uint64_t n, uint32_t location);
 // 1 when the module declares a GroupNonUniform* or SubgroupBallot-style capability.
 int spirv_uses_subgroup_ops(const uint32_t *w, uint64_t words);
 // NVIDIA's fused-multiply-zero rule for float OpFMul and Fma; vertex_only leaves other stages alone.

@@ -646,12 +646,15 @@ typedef struct {
     uint32_t old_stride[16], new_stride[16];
     uint8_t nmove[16];
     struct { uint32_t from, to, size; } move[16][VK_REPACK_MOVES];   // bytes of a vertex copied to another place
+    uint32_t narrowed;                     // attributes read with fewer components instead (bit per Location)
 } VkVtxRepack;
 // Fills r and rewrites s (attribute offsets and stream strides) for the streams to repack; addr: each stream's guest
 // address; all: 1 every stream the vertex shader reads, 2 also with every attribute moved (tests of the copies on GPUs
 // that read misaligned data right).
+// narrow: an aligned attribute that runs past the end of its vertex only with components the vertex shader does not
+// read takes a format without them, and its stream needs no copy for it (r->narrowed; s is rewritten for these too).
 // Returns r->streams.
-uint32_t vk_pipeline_vertex_repack(VkPipeState *s, const uint64_t addr[16], int all, VkVtxRepack *r);
+uint32_t vk_pipeline_vertex_repack(VkPipeState *s, const uint64_t addr[16], int all, int narrow, VkVtxRepack *r);
 // Translator answers from the bound state: attr_type from the vertex attribute formats (vs), frag_out_type from the
 // colour target formats (fs). Other fields are left as they are; either pointer may be NULL.
 void vk_pipeline_answers(const VkPipeState *s, GfxShaderAnswers *vs, GfxShaderAnswers *fs);
