@@ -84,6 +84,7 @@ static int draw_only;       // this frame ran no game step: the hand-off skips t
 // Replace ldr x0, [x0, #0x18] in the post-draw render job 0x34e8f60, which the draw hand-off vt[0x110] runs. Zero takes
 // the job's own "no callback" exit. The callback (0x3e066a0 on 65536) runs a game job graph that shares its graph
 // object and a state word (+0xb30) with the game sequencer, so it must run once per game step, not once per frame.
+// The flag stays set until the next frame's calc: the job graph is parked until then (raiders_tick_dead_handle).
 static void post_draw_obj(Cpu *c) {
     c->x[0] = __atomic_load_n(&draw_only, __ATOMIC_ACQUIRE) ? 0 : *(const uint64_t *)(uintptr_t)(c->x[0] + 0x18);
 }
@@ -95,7 +96,7 @@ static uint64_t last_ns, report_ns, report_frames0;
 static int64_t debt_ns;     // wall time owed beyond the calcs run, within about +-half a period
 static uint64_t hist[MAX_N + 1], calcs, frames, speed_n_seen;
 // For raiders_tick_fatal_note: the frame in progress on the game thread.
-static uint64_t frame_no, calc_total, last_calc_frame, gap_frame;
+static _Atomic uint64_t frame_no, calc_total, last_calc_frame, gap_frame;
 static uint64_t dead_skips, dead_skips_total;   // raiders_tick_dead_handle (any thread)
 // Guest calcs started so far; counts up before each calc runs (draw-only frames do not count).
 static volatile uint64_t calc_id;
