@@ -588,14 +588,14 @@ static void describe_vertex(Str *b, const VkExec *ex, const VkPipeState *s, cons
     for (int i = 0; i < 16; i++) {
         if (!(info->vs_inputs >> i & 1)) continue;
         va_st a;
-        memcpy(&a, &s->vattr[i], sizeof a);
+        memcpy(&a, &ex->pipe.vattr[i], sizeof a);   // the game's layout: s may hold that of a repacked copy
         if (!a.fmt) {
             sp(b, "    vertex a%d: no attribute (zero buffer)\n", i);
             continue;
         }
         int type = 0;
         VkFormat vf = vk_vertex_format((int)a.fmt, &type);
-        const vs_st *st = &s->vstream[a.stream & 15];
+        const vs_st *st = &ex->pipe.vstream[a.stream & 15];
         const NVNbufferRange *r = &ex->vbuf[a.stream & 15];
         sp(b, "    vertex a%d: nvn fmt %#x -> vk %d type %d offset %#x stream %u stride %u divisor %u buf %#llx+%#llx", i,
            (unsigned)a.fmt, (int)vf, type, (unsigned)a.offset, (unsigned)a.stream, st->stride, st->divisor,
