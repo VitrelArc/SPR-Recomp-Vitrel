@@ -103,7 +103,7 @@ int main(void) {
 #define CLOSE() do { if (open) count += open_lost ? 1 : open_sum; open = open_lost = 0, open_sum = 0; } while (0)
         for (int sub = 0; sub < 80; sub++, ex.fence++) {
             unsigned calls = get_calls;
-            for (int splat = (int)rnd(300); splat > 0; splat--) {
+            for (int splat = (int)rnd(OQ_N / 14); splat > 0; splat--) {   // a lag of 60 submissions fills the ring
                 if (!cumulative || rnd(40) == 0) {
                     reset_counter(&ex, &(p_reset_counter){NVN_COUNTER_TYPE_SAMPLES_PASSED});
                     CLOSE();
