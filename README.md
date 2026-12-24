@@ -41,6 +41,24 @@ game speed correction at your monitor's refresh rate (`raiders_tick = auto`, `fp
 generation off by default; any values already saved in `dkb.ini` stay. Every setting can be changed in the F1 menu, in
 `dkb.ini` (`key = value`), or in the environment as `TOTK_` plus the key in capitals (`TOTK_FPS_LIMIT=60`).
 
+There are no builds to download here. Build it from source ([docs/building.md](docs/building.md)), or take the commits
+you want: each change is a commit of its own on top of upstream, and its message says what it does and what is still
+known to go wrong.
+
+**Newest changes** (by commit title)
+
+| Commit | What it fixes | Where | Check |
+| --- | --- | --- | --- |
+| *Do not copy the raid fog's mesh before every draw on AMD* | Floor 3 of Chowda Buried Ruins started at 25-28 fps on AMD. The mesh of the ground fog was copied for every draw. About 40 to 81 fps in the same fight (frame generation off), same picture. `TOTK_VERTEX_NARROW=0` is the old way. | `runtime/vk_pipeline.c`, `spirv_rewrite.c`, `vk_exec_draw.c` | `tests/vertex_narrow_test.py` |
+| *Batch deferred uniform buffer writes at existing pass breaks* | Thousands of small uniform copies a frame go out as one. **This is haoccy0u's work**, [upstream pull request 81](https://github.com/Elie-0066/SPR-Recomp-Project/pull/81), unchanged. `TOTK_UB_BATCH=0` is the old way. | `runtime/vk_ub_batch.h`, `vk_exec_draw.c` | `tests/vk_ub_batch_test.py` |
+| *Take no GPU counter query on a Raiders step whose commands are dropped* | Below 60 fps with game speed correction on, squid form stayed slow on ink or fast off it. | `runtime/raiders_tick.c`, `recomp/raiders_timing.py` | `tests/raiders_tick_test.py` |
+| *Keep the address range of MapSharedMemory taken* | A rare random crash (about 1 run in 80). A thread stack could land on the controller and touch input memory and take it away when the thread ended. Not specific to this fork's changes. | `runtime/memory.c`, `svc.c` | `tests/shared_map_test.py` |
+
+The other four new commits are small: a test for the game speed correction, `TOTK_UB_BATCH` as a known setting, the
+game's own vertex layout in the frame dump, and a corrected note about the overlay.
+
+**What this fork adds**
+
 - **Normal game speed below 60 fps** (`raiders_tick = auto`, on by default; F1 > Advanced > Testing). The game slows
   down when it drops under 60 fps. This runs the game's own logic step up to 4 times per shown frame so it keeps 60
   updates a second, while isolated or paired loading stalls (>= 50 ms) resume with a single step instead of bursting.
@@ -58,19 +76,39 @@ generation off by default; any values already saved in `dkb.ini` stay. Every set
   present before running a second calc so catch-up frames do not overwrite the prior frame's uniform ring data; and a
   redrawn frame skips a re-recorded command list instead of crashing (with fuller crash logs elsewhere).
 
-Tested on update 65536 with the hardware above and a 160Hz+ FreeSync display: a 35.5-minute gameplay session at monitor
-rate with 2x frame generation (clean exit, median 60.0 updates/s, ~102-180 real fps at times / ~171 shown fps, 0 dead command
-handles), plus earlier 45-minute uncapped and 120 fps + 2x fram  e generation sessions, and raid-stage profiling runs.
+**Tested** on update 65536 with all of the changes above together, on the hardware and settings listed at the top: one
+25.6-minute session through several stages, a raid stage included, at native 1440p (`raiders_res = 1440p`,
+`raiders_3d = full`, `smaa = high`) with `frame_gen = 2x` and `fps_limit = unlimited` on a 360 Hz display.
+
+| Measured over the whole session | Result |
+| --- | --- |
+| Real frame rate | 165 fps median, 170 average (menus and loading included) |
+| Shown frame rate, with the made frames | 262 fps average |
+| Heaviest part, about 70 seconds of the raid stage | 70 real fps average (64 to 76), about 140 shown, longest frame 32 ms |
+| Game speed | 60.0 updates a second median; it only fell below 58 around loading |
+| Pauses over 50 ms | only around loading (longest 416 ms), except one of 119 ms a few seconds after a stage loaded |
+| Stability | clean exit, no errors in the log |
+
+The figures come from the game's own log (`TOTK_TRACE=perf`). Scripted runs of the camp, swimming in ink and a raid stage
+also finished cleanly on the same code.
+
+**About these numbers**
+
+Most of this performance comes from the PC it was measured on (Ryzen 9 9950X3D, RX 9070 XT, 32 GB DDR5), which is much
+faster than most. Treat the frame rates as fairly arbitrary for any other PC: they show how this build ran on that one
+machine, not what to expect on yours. Slower hardware will get lower numbers.
 
 Known issues:
-- Slight Loading-screen flicker, it was severely reduced by the stall guard and catch-up present sync (no loading-icon square
-  flicker was noticed in the 35.5-minute session), though slight flicker on the large loading screen can still occur
-  occasionally, Unknown if related to framegen/1440p rendering.
-- Squid-form ground ink checks can occasionally misread in both directions (moving slowly on inked ground, or keeping
-  inked-ground speed briefly off ink); cause under investigation.
-- Severe performance degradation occurs past floor 2 in raid stages (dropping from ~165 fps on floor 2 to ~25-50 real
-  fps on floor 3, recovering after leaving the floor); under investigation.
-- Audio crackling/static has been heard in long uncapped sessions with the tick on.
+- Slight loading-screen flicker. The stall guard and the catch-up present sync reduced it a lot and none was noticed in the
+  session above, but it can still show now and then on the large loading screen. Unknown if it is related to frame
+  generation or 1440p rendering.
+- White streaks can still be seen on the sea on AMD. They were there before these changes.
+- Busy raid floors are still much heavier than the rest of the game (about 70 real fps with frame generation on, where most
+  of the session above ran at 130 to 170). The CPU side of the renderer is most of what is left.
+- With no frame rate limit, frame generation switches itself off whenever the game runs too fast for the display to show
+  twice as many frames (above about 171 fps at 360 Hz), and on again below that. A limit under that point keeps it on.
+- The raid and crash fixes were only tested on one AMD card (RX 9070 XT) and on Windows.
+- Audio crackling/static has been heard in earlier long uncapped sessions with the tick on.
 - Forced 2-step test mode (`raiders_tick = 2`) skips the early present wait because it hung at boot (`procFrame 17`,
   cause open); automatic catch-up and other modes are unaffected.
 - Frame generation also interpolates the game's own UI, so the HUD can ghost; fast motion can smear; 2x only.
