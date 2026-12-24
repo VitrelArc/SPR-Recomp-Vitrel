@@ -141,16 +141,17 @@ void vk_fsr_release(void);   // before the device goes away
 // swapchain image dst, which is in TRANSFER_DST and holds the scaled picture, and leaves it there; 0 = nothing recorded.
 int vk_smaa_record(VkCommandBuffer cb, VkImage dst, const int to[4]);
 void vk_smaa_release(void);   // before the device goes away
-// Frame generation (vk_framegen.c, TOTK_FRAME_GEN = 2x), called by the present thread. vk_fg_record: before the game's
-// frame is presented, copies the crop of src (the window texture, in GENERAL, fmt its format, w x h) into its history and,
+// Frame generation (vk_framegen.c, TOTK_FRAME_GEN = 2x, fsr3 or fsr4), called by the present thread. vk_fg_record: before
+// the game's frame is presented, copies the crop of src (the window texture, in GENERAL, fmt its format, w x h) into its history and,
 // when the frame before is there, makes the frame between them; returns 1 when a made frame exists (then the caller
 // calls vk_fg_show in place of the blit), 0 for the plain present (off, no history, a hitch, a failure). The game's
 // texture is read only by the command buffer it submits. vk_fg_show: presents the made frame, then the game's, whose
 // flip waits half a frame interval, or until pending() says another job is waiting; frame (0: none) goes to
-// vk_thumbs_frame for the game's frame.
-int vk_fg_record(VkImage src, VkFormat fmt, int w, int h, const int crop[4]);
+// vk_thumbs_frame for the game's frame. vk_fg_record's frame is the number its inputs are known by (vk_frame_inputs.h).
+int vk_fg_record(VkImage src, VkFormat fmt, int w, int h, const int crop[4], uint64_t frame);
 void vk_fg_show(int (*pending)(void), uint64_t frame);
-// Lifetime generated presents; active, if requested, reports whether generation is on and recently made a frame.
+// Lifetime generated presents; active, if requested: 0 when generation is off or made no frame lately, else what makes
+// them: 2 the built-in 2x, 3 or 4 that version of AMD's FSR.
 uint64_t vk_fg_counts(int *active);
 // Generation is on, but a frame within the last second got no made frame because the game runs too fast for 2x on this
 // display: the highest rate that gets them. 0: not so.

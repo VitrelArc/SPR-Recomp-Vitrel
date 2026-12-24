@@ -290,6 +290,9 @@ typedef struct {
     VkPhysicalDeviceAddressBindingReportFeaturesEXT abr;
     VkPhysicalDevicePipelineExecutablePropertiesFeaturesKHR pei;
     VkPhysicalDevicePrimitiveTopologyListRestartFeaturesEXT lrs;
+    VkPhysicalDeviceCooperativeMatrixFeaturesKHR coop;
+    VkPhysicalDeviceShaderFloat8FeaturesEXT float8;
+    VkPhysicalDeviceShaderImageAtomicInt64FeaturesEXT img64;
 } FeatureChain;
 
 static int create_device(void) {
@@ -364,6 +367,17 @@ static int create_device(void) {
             OPTIONAL_EXT(has_pipeline_exec_info, VK_KHR_PIPELINE_EXECUTABLE_PROPERTIES_EXTENSION_NAME, pei,
                          VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PIPELINE_EXECUTABLE_PROPERTIES_FEATURES_KHR);
         }
+    }
+    // What the shaders of AMD's FSR 4 frame generation declare (vk_ffx.c). Its setting is live, so they are on wherever the
+    // GPU has them; no shader of ours uses them.
+    if (has_ext(ep, ne, VK_KHR_COOPERATIVE_MATRIX_EXTENSION_NAME) && has_ext(ep, ne, VK_EXT_SHADER_FLOAT8_EXTENSION_NAME) &&
+        has_ext(ep, ne, VK_EXT_SHADER_IMAGE_ATOMIC_INT64_EXTENSION_NAME) && g_vk.props.vendorID == 0x1002) {
+        ext[n_ext++] = VK_KHR_COOPERATIVE_MATRIX_EXTENSION_NAME;
+        ext[n_ext++] = VK_EXT_SHADER_FLOAT8_EXTENSION_NAME;
+        ext[n_ext++] = VK_EXT_SHADER_IMAGE_ATOMIC_INT64_EXTENSION_NAME;
+        CHAIN(coop, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_COOPERATIVE_MATRIX_FEATURES_KHR);
+        CHAIN(float8, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT8_FEATURES_EXT);
+        CHAIN(img64, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_IMAGE_ATOMIC_INT64_FEATURES_EXT);
     }
     // Graphics pipeline library: chained last so it can be dropped again when vk_caps_gpl declines it.
     void **gpl_link = NULL;

@@ -19,8 +19,8 @@ typedef struct {
     float fps, frame_ms_avg, frame_ms_max;
     float frame_ms[PERF_HISTORY];   // oldest first
     float shown_fps;   // game plus generated frames, over the same window as fps
-    int fg_on;
-    int fg_paused;     // vk_fg_paused: the game is faster than this rate, so 2x makes no frames; 0 otherwise
+    int fg_on;         // vk_fg_counts: 0 no made frames, 2 the built-in ones, 3 or 4 FSR
+    int fg_paused;     // vk_fg_paused: the game is faster than this rate, so no frames are made; 0 otherwise
     // CPU: the whole machine and this process, percent of all logical processors
     char cpu_name[64];
     float cpu_total_pct, cpu_game_pct, cpu_temp_c;

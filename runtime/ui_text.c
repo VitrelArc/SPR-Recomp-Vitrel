@@ -280,9 +280,12 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_RAIDERS_LIMIT_DISABLED] = "Needs Game speed correction (Advanced, Testing) not set to Off (restart)",
     [UI_MENU_FRAME_GEN] = "Frame generation",
     [UI_MENU_FRAME_GEN_DESC] = "Experimental. Shows a made-up frame between each two of the game's, doubling the shown "
-                               "frame rate. It adds a little input lag and can smear fast motion. Changes apply "
-                               "immediately.",
+                               "frame rate. It adds a little input lag and can smear fast motion. FSR 3 and "
+                               "FSR 4 also use the scene's depth and motion; they need AMD's files in the folder \"fsr\" next to the game, and FSR 4 "
+                               "a Radeon RX 9000. Without them 2x is used. Changes apply immediately.",
     [UI_MENU_FRAME_GEN_2X] = "2x",
+    [UI_MENU_FRAME_GEN_FSR3] = "FSR 3",
+    [UI_MENU_FRAME_GEN_FSR4] = "FSR 4",
     [UI_MENU_GROUP_TESTING] = "Testing",
     [UI_MENU_TICK] = "Game speed correction",
     [UI_MENU_TICK_DESC] = "Automatic keeps the game at normal speed at any frame rate. The other modes are tests: Off is "
@@ -389,7 +392,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_OV_NO_UPSCALER] = "no upscaler",
     [UI_MENU_OV_FMT_FSR] = "AMD FSR 1, sharpness %d%%", [UI_MENU_OV_SCALE_NONE] = "none (1:1)",
     [UI_MENU_OV_SCALE_BILINEAR] = "bilinear",
-    [UI_MENU_OV_SHOWN] = "Shown %.0f fps (2x)",
+    [UI_MENU_OV_SHOWN] = "Shown %.0f fps (%s)",
     [UI_MENU_OV_FG_PAUSED] = "Frame gen paused: above %d fps",
 };
 
@@ -654,8 +657,11 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_FRAME_GEN] = "Генерация кадров",
     [UI_MENU_FRAME_GEN_DESC] = "Экспериментально. Показывает созданный кадр между каждыми двумя кадрами игры, удваивая "
                                "видимую частоту кадров. Немного увеличивает задержку ввода и может размывать быстрое "
-                               "движение. Изменения применяются сразу.",
+                               "движение. FSR 3 и FSR 4 учитывают глубину и движение сцены; им нужны файлы AMD в папке «fsr» рядом с игрой, "
+                               "а для FSR 4 — Radeon RX 9000. Без них используется 2x. Изменения применяются сразу.",
     [UI_MENU_FRAME_GEN_2X] = "2x",
+    [UI_MENU_FRAME_GEN_FSR3] = "FSR 3",
+    [UI_MENU_FRAME_GEN_FSR4] = "FSR 4",
     [UI_MENU_GROUP_TESTING] = "Тесты",
     [UI_MENU_TICK] = "Коррекция скорости игры",
     [UI_MENU_TICK_DESC] = "«Автоматически» сохраняет обычную скорость игры при любой частоте кадров. Остальные режимы — "
@@ -764,7 +770,7 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_OV_NO_UPSCALER] = "без апскейлера",
     [UI_MENU_OV_FMT_FSR] = "AMD FSR 1, резкость %d%%", [UI_MENU_OV_SCALE_NONE] = "нет (1:1)",
     [UI_MENU_OV_SCALE_BILINEAR] = "билинейное",
-    [UI_MENU_OV_SHOWN] = "На экране %.0f к/с (2x)",
+    [UI_MENU_OV_SHOWN] = "На экране %.0f к/с (%s)",
     [UI_MENU_OV_FG_PAUSED] = "Генерация на паузе: выше %d к/с",
 };
 
@@ -1009,9 +1015,12 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_RAIDERS_LIMIT_DISABLED] = "게임 속도 보정(고급, 테스트)이 끄기가 아니어야 합니다(재시작)",
     [UI_MENU_FRAME_GEN] = "프레임 생성",
     [UI_MENU_FRAME_GEN_DESC] = "실험적 기능입니다. 게임의 두 프레임 사이마다 생성한 프레임을 표시해 보이는 프레임 레이트를 "
-                               "두 배로 늘립니다. 입력 지연이 약간 늘고 빠른 움직임이 번질 수 있습니다. 변경 사항은 즉시 "
-                               "적용됩니다.",
+                               "두 배로 늘립니다. 입력 지연이 약간 늘고 빠른 움직임이 번질 수 있습니다. FSR 3과 FSR 4는 "
+                               "장면의 깊이와 움직임도 사용하며, 게임 옆 \"fsr\" 폴더에 AMD 파일이 필요하고, FSR 4는 Radeon RX 9000도 "
+                               "필요합니다. 없으면 2x를 사용합니다. 변경 사항은 즉시 적용됩니다.",
     [UI_MENU_FRAME_GEN_2X] = "2x",
+    [UI_MENU_FRAME_GEN_FSR3] = "FSR 3",
+    [UI_MENU_FRAME_GEN_FSR4] = "FSR 4",
     [UI_MENU_GROUP_TESTING] = "테스트",
     [UI_MENU_TICK] = "게임 속도 보정",
     [UI_MENU_TICK_DESC] = "자동은 어떤 프레임 레이트에서도 게임을 정상 속도로 유지합니다. 다른 모드는 테스트용입니다. 끄기는 "
@@ -1118,7 +1127,7 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_OV_NO_UPSCALER] = "업스케일러 없음",
     [UI_MENU_OV_FMT_FSR] = "AMD FSR 1, 선명도 %d%%", [UI_MENU_OV_SCALE_NONE] = "없음 (1:1)",
     [UI_MENU_OV_SCALE_BILINEAR] = "바이리니어",
-    [UI_MENU_OV_SHOWN] = "화면 %.0f fps (2x)",
+    [UI_MENU_OV_SHOWN] = "화면 %.0f fps (%s)",
     [UI_MENU_OV_FG_PAUSED] = "프레임 생성 일시 중지: %d fps 초과",
 };
 

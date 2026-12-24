@@ -130,7 +130,8 @@ typedef enum {
     // Advanced
     UI_MENU_ADV_WARNING,
     UI_MENU_RAIDERS_LIMIT_DESC, UI_MENU_RAIDERS_LIMIT_DISABLED,
-    UI_MENU_FRAME_GEN, UI_MENU_FRAME_GEN_DESC, UI_MENU_FRAME_GEN_2X,
+    UI_MENU_FRAME_GEN, UI_MENU_FRAME_GEN_DESC, UI_MENU_FRAME_GEN_2X, UI_MENU_FRAME_GEN_FSR3,
+    UI_MENU_FRAME_GEN_FSR4,
     UI_MENU_GROUP_TESTING, UI_MENU_TICK, UI_MENU_TICK_DESC, UI_MENU_TICK_ONCE,
     UI_MENU_TICK_TWO, UI_MENU_TICK_THREE, UI_MENU_TICK_FOUR,
     UI_MENU_TICK_SLOW, UI_MENU_TICK_SLOW_DESC,
@@ -193,7 +194,7 @@ typedef enum {
     UI_MENU_OV_NO_UPSCALER,   // Bananza: the game ran no upscaler lately (its dynamic resolution reached the full size)
     UI_MENU_OV_FMT_FSR,       // "AMD FSR 1, sharpness %d%%"
     UI_MENU_OV_SCALE_NONE, UI_MENU_OV_SCALE_BILINEAR,
-    UI_MENU_OV_SHOWN,
+    UI_MENU_OV_SHOWN,         // %s: what makes the frames between, UI_MENU_FRAME_GEN_*
     UI_MENU_OV_FG_PAUSED,     // frame generation is on but makes no frames: the game is faster than %d fps
     UI_MENU_LAST_ID = UI_MENU_OV_FG_PAUSED,
     UI_TEXT_COUNT

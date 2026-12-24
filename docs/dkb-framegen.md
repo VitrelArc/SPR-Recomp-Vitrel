@@ -1,14 +1,14 @@
 # Frame generation (experimental)
 
 > [!NOTE]
-> Inherited from DKB Recomp and measured on Bananza; also run on *Splatoon Raiders* under FIFO on a 360 Hz display
-> (AMD, game at 60 and 120 fps).
+> The built-in 2x is inherited from DKB Recomp and measured on Bananza; also run on *Splatoon Raiders*, under FIFO and
+> with immediate presentation, on a 360 Hz display (AMD). FSR 3 and FSR 4 are for *Splatoon Raiders* only.
 
-Off by default. Code: `runtime/vk_framegen.c`, pacing arithmetic in `runtime/fg_pace.h`, shaders in `runtime/shaders/fg_*.comp`.
+Off by default. Code: `runtime/vk_framegen.c`, pacing arithmetic in `runtime/fg_pace.h`, shaders in `runtime/shaders/fg_*.comp`, AMD's FSR in `runtime/vk_ffx.c` with its inputs from `runtime/vk_frame_inputs.c`.
 
 ## What it does
 
-2x only. For each pair of game frames the present thread makes one extra frame:
+One extra frame for each pair of game frames, always. The setting chooses what makes it: the built-in passes (`2x`), AMD's FSR 3 (`fsr3`) or AMD's FSR 4 (`fsr4`). The present thread, for the built-in passes:
 
 1. The cropped window texture is copied into an RGBA8 history image and reduced to quarter-size luma.
 2. Block matching of that luma against the previous frame's gives one motion vector per 16x16 pixels (within +-32 pixels), followed by a 3x3 median.
@@ -18,7 +18,34 @@ The made frame is shown first, and the game's own frame half an interval later. 
 
 ## Turning it on
 
-Set `FRAME_GEN=2x` in `dkb.ini`, or `TOTK_FRAME_GEN=2x` in the environment. It can be changed while running (turning it off frees the images).
+In the menu under Screen, or `frame_gen = 2x`, `fsr3` or `fsr4` in `dkb.ini`, or `TOTK_FRAME_GEN` in the environment. It can be changed while running; turning it off frees the images.
+
+## FSR 3 and FSR 4
+
+AMD's code makes the frame in step 3 from the last two pictures, the scene's depth, the motion of the camera and the picture before the HUD was drawn, so the HUD stays still. Pacing and presenting are the same as with `2x`; AMD's swapchain is not used.
+
+**Files.** They are AMD's and not part of this project, and the program never downloads anything. Take these two from the `signedbin` folder of AMD's FSR SDK 2.4.0 and put them into a folder named `fsr` next to the program:
+
+- `amd_fidelityfx_loader_vk.dll`
+- `amd_fidelityfx_framegeneration_vk.dll`
+
+They need Microsoft's Visual C++ runtime. They are loaded by their full path only, not from the current folder or `PATH`. Windows only.
+
+**What runs where.** FSR 4 runs on the GPUs AMD's DLL offers it for (tested: Radeon RX 9070 XT). Elsewhere `fsr4` uses FSR 3, and `fsr3` uses the built-in 2x when AMD's files are missing or refuse. The log has one `fg: fsr:` line for each such step, and the full performance overlay names what makes the frames.
+
+**The first time.** The driver compiles AMD's shaders, which took 10 to 14 seconds for FSR 4 on the test machine, later 0.1 to 1 second. That happens on a thread of its own; the built-in 2x makes the frames meanwhile. Closing the game waits for it.
+
+**When the built-in 2x stands in**, so that the pace stays even:
+
+- while AMD's set-up runs;
+- in frames without a 3D scene (menus, loading);
+- for one frame after AMD's history broke: a gap, a camera cut, another render size, a frame the built-in passes made. AMD's code sees that frame with its reset flag, and its picture is not shown.
+
+**The picture before the HUD** must have the size of the shown picture, since AMD's code compares the two pixel by pixel. If it has not, FSR goes without it and one log line gives both sizes; FSR 3 then drags the HUD along with the scene behind it, FSR 4 mostly does not. In play the sizes matched at every resolution tried (1080p, 1440p, 2160p and 21:9); they differ for a few frames while a scene loads, when the game itself draws a very small picture.
+
+**Memory.** By the driver's count, FSR 4 takes about 600 MB of graphics memory and FSR 3 about 1.7 GB, hardly less at smaller sizes: most of it is a fixed reserve of AMD's Vulkan code, which its own memory query leaves out and which cannot be configured. FSR 3 gives it back when it is turned off. FSR 4 keeps it until the game is closed: destroying its context corrupts the heap inside AMD's driver (4.0.2 with driver 26.11.2, see the top of `runtime/vk_ffx.c`). A context is kept for each of the first four picture sizes; further sizes use FSR 3.
+
+**Cost.** GPU time on an RX 9070 XT at 2560x1440: FSR 4 1.7 ms, FSR 3 2.2 ms per game frame, plus the inputs.
 
 ## Requirements
 
@@ -59,9 +86,12 @@ Every 5 seconds:
 A second line gives the spacing of the shown frames: the gaps between flips against half the interval (mean, the share
 more than 2 ms off, the 99th percentile) and the time the present calls of a job took.
 
+With FSR one more line says how many of the made frames were AMD's, and why the others were not: `fg: 5.0 s: made by FSR N; by the built-in 2x: FSR not ready A, no inputs B, its history restarted C`
+
 ## Known limits
 
-- The overlay is drawn last on every shown frame and is never interpolated. The game's own UI is part of the game picture the made frame is built from.
+- The overlay is drawn last on every shown frame and is never interpolated. The game's own UI is part of the picture the built-in 2x makes its frame from; FSR gets the picture without it.
+- The motion FSR gets is the camera's. For what moves on its own (characters, shots) and for ink splashed on the screen it is wrong, and AMD's optical flow has to find the motion; the edges of such things can smear.
 - Input latency is unchanged: the made frame is not newer than the real one.
 - Extra GPU cost: a blit, luma, block matching, median and synthesis pass per game frame.
 - Experimental: artifacts around fast or occluded motion are expected.
@@ -71,4 +101,4 @@ more than 2 ms off, the 99th percentile) and the time the present calls of a job
 
 ## Attribution
 
-The shaders and the approach come from Hookshot (<https://github.com/NotRexed/Hookshot>, GPL-3.0). See `THIRD_PARTY_NOTICES.md`.
+The shaders and the approach come from Hookshot (<https://github.com/NotRexed/Hookshot>, GPL-3.0). AMD's API headers are in `runtime/third_party/fidelityfx` (MIT). See `THIRD_PARTY_NOTICES.md`.

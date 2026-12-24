@@ -808,7 +808,7 @@ static void tab_screen(float scale) {
     row_window_mode();
     if (raiders()) {
         if (rt_patch_set("raiderstick") >= 0) row_fps_limit();
-        static const UiTextId fg[] = {UI_MENU_OFF, UI_MENU_FRAME_GEN_2X};
+        static const UiTextId fg[] = {UI_MENU_OFF, UI_MENU_FRAME_GEN_2X, UI_MENU_FRAME_GEN_FSR3, UI_MENU_FRAME_GEN_FSR4};
         opt_choice("TOTK_FRAME_GEN", UI_MENU_FRAME_GEN, fg, IM_ARRAYSIZE(fg), UI_MENU_FRAME_GEN_DESC);
     }
     row_output_res();
@@ -1465,7 +1465,8 @@ static void perf_full_draw(const MenuTarget *t, float scale, const PerfStats &s)
         perf_cell(UI_MENU_OV_MAX_MS, s.frame_ms_max);
         ImGui::EndTable();
     }
-    if (s.fg_on) ImGui::TextColored(fps_c, menu_text(UI_MENU_OV_SHOWN), s.shown_fps);
+    if (s.fg_on) ImGui::TextColored(fps_c, menu_text(UI_MENU_OV_SHOWN), s.shown_fps,
+                                    menu_text(s.fg_on == 4 ? UI_MENU_FRAME_GEN_FSR4 : s.fg_on == 3 ? UI_MENU_FRAME_GEN_FSR3 : UI_MENU_FRAME_GEN_2X));
     else if (s.fg_paused) ImGui::TextColored(fps_c, menu_text(UI_MENU_OV_FG_PAUSED), s.fg_paused);
     float top = s.frame_ms_max > 50 ? s.frame_ms_max : 50;
     // as wide as the panel the tables size; the plot does not count toward that width, so the panel can still shrink
