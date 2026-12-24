@@ -1,40 +1,31 @@
 # SPR Recomp
 
-This is a fork from the main repo, I keep up with new upstream versions, Its updated with my own Clauded up changes, I don't/can't review them myself, as I'm not a dev that would understand them. So its on you, to get you(or your clanker), to review the changes.
+This is a fork of the main repo that I keep up to date with new upstream versions. It carries my own changes, all made with Claude. I'm not a dev, so I don't and can't review them myself. It's on you (or your clanker) to review them.
 
-Consider that a warning/AI slop disclaimer. 
+Consider that your warning and AI slop disclaimer.
 
+## The changes here work slightly, or maybe work. There are no releases, because the repo and its changes are not in a releasable or playable state.
 
-## This repo has changes that work slightly and or maybe work, there are no releases because it and its changes are not in a releasable/playable state.
-
-Its merely a repo I use to upload changes so I don't lose data, you are free to use my changes in your fork.
-
+This is merely a repo I upload my changes to so I don't lose data. You are free to use them in your own fork.
 
 I currently test with:
-Windows 11
-RX 9070XT 
-Ryzen 9 9950X3D
-32GB DDR5
-2560x1440p Native Rendering Scale
-No Upscaling
-Framegen on, With built in Lossless Scaling type
-(FSR, DLSS, XeSS optiscaler version are all planned additions for my fork) 
-Uncapped Framerate
 
+- Windows 11
+- RX 9070 XT
+- Ryzen 9 9950X3D
+- 32 GB DDR5
+- 2560x1440 native rendering scale
+- No upscaling
+- Frame generation on, now with AMD's FSR 4 (before that, the built-in Lossless Scaling type)
+- Uncapped frame rate
 
+FSR, DLSS and XeSS frame generation and upscalers are all planned. FSR frame generation is the first of them that is in.
 
-Only AMD testing, I have no idea how or if Nvidia cards would run with these changes.
+Almost all of my testing is on AMD. I have only just started trying an Nvidia PC, so I still have no idea how well these changes run there.
 
-
-
-I try to thoroughly test them with 30+ minute tests with stage loading, movement, graphical comparisons, and combat in (most) level types. 
-There are still issues mostly slightly graphical and the time I did spend playing was pretty stable with one or two full crashes.
-
-
+I try to test thoroughly, with 30+ minute sessions that cover stage loading, movement, graphical comparisons and combat in most level types. There are still issues, mostly slight graphical ones. The time I did spend playing was pretty stable, with one or two full crashes.
 
 Claude's summary of our changes.
-
-
 
 Everything below is on top of upstream 0.3.1 and experimental. A fresh Splatoon Raiders setup now runs with automatic
 game speed correction at your monitor's refresh rate (`raiders_tick = auto`, `fps_limit = display`) and frame
@@ -45,7 +36,23 @@ There are no builds to download here. Build it from source ([docs/building.md](d
 you want: each change is a commit of its own on top of upstream, and its message says what it does and what is still
 known to go wrong.
 
+**Choose the files of update 1.1.0 (65536) when you build.** The setup window has no field of its own for the update:
+
+- **ExeFS folder:** the ExeFS of the update, not of the base game.
+- **RomFS folder:** the complete RomFS, which is the base game's with the update's laid over it.
+
+A build from the base game (1.0.0) has no frame rate limit, no game speed correction and no direct mouse camera. If you
+already have one, run the setup again with the same install folder and the update's two folders. Your save and settings
+stay.
+
 **Newest changes** (by commit title)
+
+| Commit | What it does | Where | Check |
+| --- | --- | --- | --- |
+| *Say in the Raiders setup which game version to choose and which one was found* | The setup window did not say that its two folders must come from the update, so it was easy to build from the base game by mistake. The fields now say it, and the window shows the version it found as soon as you choose a folder. It warns about the base game, an unknown version, and two folders that do not belong together. | `installer/gui.py`, `guilogic.py`, `raiders.py` | `tests/installer_gui_test.py`, `installer_raiders_test.py` |
+| *Keep the Raiders frame rate limit in the menu when the game version has none* | In a build from another game version the frame rate limit was missing from F1 > Screen without a word. It is now greyed out and says which update it needs. | `runtime/ui/menu.cpp` | an install of 1.0.0, then its update to 65536 |
+
+**Frame generation and raid speed** (the update before)
 
 | Commit | What it does | Where | Check |
 | --- | --- | --- | --- |
@@ -79,7 +86,8 @@ game's own vertex layout in the frame dump, and a corrected note about the overl
   `off`, `once`, and `2`-`4` are available for testing.
 - **Frame rates above 60 and live F1 > Screen controls** (`fps_limit = 30..360 | display | unlimited`, default
   `display`, live). Frames without a logic step redraw the current state so game speed stays 60 updates a second; set
-  Frame rate limit to `60 FPS` (or Game speed correction to `Off` and restart) to restore original 60 Hz pacing.
+  Frame rate limit to `60 FPS` (or Game speed correction to `Off` and restart) to restore original 60 Hz pacing. This and
+  the game speed correction need a build from update 65536.
 - **Frame generation, with a choice of three** (`frame_gen = 2x`, `fsr3` or `fsr4`, off by default, live in F1 > Frame
   gen & upscaling). `2x` is the built-in one and needs nothing else. FSR 3 and FSR 4 need two files of AMD's, which are
   not part of this project: take `amd_fidelityfx_loader_vk.dll` and `amd_fidelityfx_framegeneration_vk.dll` from the
@@ -98,9 +106,10 @@ game's own vertex layout in the frame dump, and a corrected note about the overl
   present before running a second calc so catch-up frames do not overwrite the prior frame's uniform ring data; and a
   redrawn frame skips a re-recorded command list instead of crashing (with fuller crash logs elsewhere).
 
-**Tested** on update 65536, on the hardware listed at the top: one 18-minute session on exactly this code, at native 1440p
+**Tested** on update 65536, on the hardware listed at the top: one 18-minute session at native 1440p
 (`raiders_res = 1440p`, `raiders_3d = full`, `smaa = high`) with `frame_gen = fsr4`, object motion on, `fps_limit =
-unlimited` and `vk_present = immediate` on a 360 Hz display.
+unlimited` and `vk_present = immediate` on a 360 Hz display. It ran on the code just before the two newest changes, which
+do not touch how the game is drawn or timed.
 
 | Measured | Result |
 | --- | --- |
@@ -137,7 +146,9 @@ Known issues:
 - FSR 4 takes 10 to 14 seconds to set up the first time (the built-in 2x runs meanwhile) and keeps about 600 MB of graphics
   memory until the game is closed. FSR 3 uses about 1.7 GB while it is on. Both are Windows only and were only tested on an
   RX 9070 XT.
-- The raid, sea and crash fixes were only tested on one AMD card (RX 9070 XT) and on Windows.
+- The raid, sea and crash fixes were only compared before and after on one AMD card (RX 9070 XT) and on Windows.
+- Game versions other than update 65536 have no frame rate limit and no game speed correction. For a `.nup` file, the setup
+  names the version only after Start, and installing from one was not tested with the newest changes.
 - Audio crackling/static has been heard in earlier long uncapped sessions with the tick on.
 - Forced 2-step test mode (`raiders_tick = 2`) skips the early present wait because it hung at boot (`procFrame 17`,
   cause open); automatic catch-up and other modes are unaffected.
@@ -147,10 +158,9 @@ Known issues:
 
 <a href="https://recomplauncher.com/game/spr-recomp-project"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
-## Dont forget to follow the original dev on twitter for updates on futures releases ! : https://x.com/Lyriiiie
+## Don't forget to follow the original dev on Twitter for updates on future releases: https://x.com/Lyriiiie
 
-
-Don't join the discord for problems with my build, only if you are running the original or want to speak to others about the recomp in general.
+Don't join the Discord about problems with my build. Join only if you are running the original, or want to speak to others about the recomp in general.
 
 ## Join the Discord for help, bug reports and release announcements: https://discord.gg/6XtgJrQ3RR
 
