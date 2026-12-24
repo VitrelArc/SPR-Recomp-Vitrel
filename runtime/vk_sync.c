@@ -310,11 +310,22 @@ WEAK int vk_exec_record(VkCommandBuffer cb, const uint64_t *handles, int n, uint
 // reached (GPU queue and execution), and the CPU side effects run for it on the completion thread, with the slowest
 // single callback named. Splatoon Raiders paces its frames on GPU-signalled events, so either delay is a frame delay.
 #define LAT_RING 4096
+#define LAT_FNS 16
 static volatile uint64_t lat_submit[LAT_RING];   // kern_now_ns at vkQueueSubmit2, by timeline value
 static struct {
     uint64_t t0, n, gpu_sum, gpu_max, cb_sum, cb_max, slow_ns, ncb;
     void (*slow_fn)(void *);
+    struct { void (*fn)(void *); uint64_t n, ns; } by[LAT_FNS];   // TOTK_TRACE=perf: the side effects by callback
 } lat;
+
+static void lat_note(void (*fn)(void *), uint64_t ns) {
+    for (int i = 0; i < LAT_FNS; i++) {
+        if (!lat.by[i].fn) lat.by[i].fn = fn;
+        if (lat.by[i].fn != fn) continue;
+        lat.by[i].n++, lat.by[i].ns += ns;
+        return;
+    }
+}
 
 static void lat_report(uint64_t now) {
     if (!lat.t0) lat.t0 = now;
@@ -327,6 +338,11 @@ static void lat_report(uint64_t now) {
                "%.2f ms, max %.1f ms per wake (%llu callbacks); slowest callback %.1f ms (%s)",
                (unsigned long long)lat.n, lat.gpu_sum / 1e6 / lat.n, lat.gpu_max / 1e6, lat.cb_sum / 1e6 / lat.n,
                lat.cb_max / 1e6, (unsigned long long)lat.ncb, lat.slow_ns / 1e6, who);
+        for (int i = 0; i < LAT_FNS && lat.by[i].fn; i++) {
+            if (lat.by[i].ns < 10000000) continue;   // under 1 ms a second
+            who = plat_addr_describe((uint64_t)(uintptr_t)lat.by[i].fn, buf, sizeof buf);
+            rt_log("vk_sync:   %s: %llu calls, %.1f ms", who ? who : "?", (unsigned long long)lat.by[i].n, lat.by[i].ns / 1e6);
+        }
     }
     memset(&lat, 0, sizeof lat);
     lat.t0 = now;
@@ -371,6 +387,7 @@ static void completion_main(void *arg) {
             uint64_t cd = kern_now_ns() - c0;
             lat.ncb++;
             if (cd > lat.slow_ns) lat.slow_ns = cd, lat.slow_fn = p.fn;
+            if (rt_trace & RT_TRACE_PERF) lat_note(p.fn, cd);
             plat_mutex_lock(&st_lock);
         }
         {
