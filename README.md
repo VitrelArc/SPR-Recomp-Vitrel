@@ -37,7 +37,7 @@ Claude's summary of our changes.
 
 
 Everything below is on top of upstream 0.3.1 and experimental. A fresh Splatoon Raiders setup now runs with automatic
-game speed correction at your monitor's refresh rate (`raiders_tick = auto`, `fps_limit = display`) and 2x frame
+game speed correction at your monitor's refresh rate (`raiders_tick = auto`, `fps_limit = display`) and frame
 generation off by default; any values already saved in `dkb.ini` stay. Every setting can be changed in the F1 menu, in
 `dkb.ini` (`key = value`), or in the environment as `TOTK_` plus the key in capitals (`TOTK_FPS_LIMIT=60`).
 
@@ -47,6 +47,19 @@ known to go wrong.
 
 **Newest changes** (by commit title)
 
+| Commit | What it does | Where | Check |
+| --- | --- | --- | --- |
+| *Let AMD's FSR 3 and FSR 4 make the generated frames, as two more choices of frame generation* (with the two commits before it) | Frame generation can use AMD's FSR 3 or FSR 4 besides the built-in 2x. The game's own HUD stays sharp in the made frames. You supply two files of AMD's, see below. | `runtime/vk_ffx.c`, `vk_frame_inputs.c`, `vk_framegen.c` | `tests/ffx_framegen_test.py` |
+| *Give FSR frame generation the motion of single objects, with a setting* (with the commit before it) | Tells FSR how characters, weapons and other solid things move, not only the camera. Without it they could show double in the made frames. | `runtime/vk_object_motion.c` | `tests/object_motion_test.py` |
+| *Keep making frames above half the refresh rate when presents do not wait* | With `vk_present = immediate`, frame generation switched itself off above 189 fps at 360 Hz, and on and off around it. It now goes on up to 378 fps of the game. | `runtime/fg_pace.h` | `tests/fg_pace_test.py` |
+| *Give frame generation and upscaling a tab of their own in the menu* | F1 > Frame gen & upscaling, right after Screen. | `runtime/ui/menu.cpp` | screenshots in three languages |
+| *Read a submission's occlusion counts with one driver call instead of two per report* and *Quadruple the occlusion query ring: a busy raid filled it* | Busy raid floors were slow because the game counts the pixels of every ink splat, thousands of times a frame, and each count was a driver call of its own. A scripted Floor 3 fight went from about 76 to 99 fps (frame generation off). Some ink was also left out of the counts when their buffer was full, so it is four times larger. | `runtime/vk_exec_xfer.c` | `tests/occlusion_count_test.py` |
+| *Say in the full overlay when frame generation is on but paused* | The full performance overlay looked as if frame generation was off whenever the game ran too fast for it. It now says "Frame gen paused: above N fps". | `runtime/vk_framegen.c`, `ui/menu.cpp` | `tests/fg_pace_test.py` |
+
+One more small commit names the callbacks that cost time in the performance trace.
+
+**Earlier fixes**
+
 | Commit | What it fixes | Where | Check |
 | --- | --- | --- | --- |
 | *Keep signed zeros in fragment shaders on AMD's own drivers* | White streaks on the distant sea on AMD. The game fades the sun glitter out by dividing by zero, and AMD's driver could lose the sign of that zero, which drew the glitter at full strength along the horizon. The sparkle on the near water stays. `TOTK_SIGNED_ZERO=0` is the old way. | `runtime/spirv_float_controls.c`, `gfx_spirv.c` | `tests/signed_zero_spirv_test.py` |
@@ -55,7 +68,7 @@ known to go wrong.
 | *Take no GPU counter query on a Raiders step whose commands are dropped* | Below 60 fps with game speed correction on, squid form stayed slow on ink or fast off it. | `runtime/raiders_tick.c`, `recomp/raiders_timing.py` | `tests/raiders_tick_test.py` |
 | *Keep the address range of MapSharedMemory taken* | A rare random crash (about 1 run in 80). A thread stack could land on the controller and touch input memory and take it away when the thread ended. Not specific to this fork's changes. | `runtime/memory.c`, `svc.c` | `tests/shared_map_test.py` |
 
-The other four new commits are small: a test for the game speed correction, `TOTK_UB_BATCH` as a known setting, the
+The other four commits of that round are small: a test for the game speed correction, `TOTK_UB_BATCH` as a known setting, the
 game's own vertex layout in the frame dump, and a corrected note about the overlay.
 
 **What this fork adds**
@@ -67,9 +80,17 @@ game's own vertex layout in the frame dump, and a corrected note about the overl
 - **Frame rates above 60 and live F1 > Screen controls** (`fps_limit = 30..360 | display | unlimited`, default
   `display`, live). Frames without a logic step redraw the current state so game speed stays 60 updates a second; set
   Frame rate limit to `60 FPS` (or Game speed correction to `Off` and restart) to restore original 60 Hz pacing.
-- **Frame generation with normal vsync, so it works on AMD** (`frame_gen = 2x`, off by default, live in F1 > Screen).
-  It used to make no frames without mailbox present mode, which AMD's driver does not have. Under FIFO it now works when
-  the display's refresh is at least 2.1 times the game's frame rate: 126 Hz for 60 fps, 252 Hz for 120 fps.
+- **Frame generation, with a choice of three** (`frame_gen = 2x`, `fsr3` or `fsr4`, off by default, live in F1 > Frame
+  gen & upscaling). `2x` is the built-in one and needs nothing else. FSR 3 and FSR 4 need two files of AMD's, which are
+  not part of this project: take `amd_fidelityfx_loader_vk.dll` and `amd_fidelityfx_framegeneration_vk.dll` from the
+  `signedbin` folder of AMD's FSR SDK 2.4.0 and put them into a folder `fsr` next to `spr-recomp.exe`
+  ([docs/dkb-framegen.md](docs/dkb-framegen.md)). FSR 4 needs a Radeon RX 9000 card. Where something is missing, the next
+  simpler one is used.
+- **Object motion for FSR** (`object_motion`, on by itself with FSR 3 or FSR 4 unless you turn it off). It makes the made
+  frames more accurate where things move by themselves.
+- **Frame generation with normal vsync, so it works on AMD.** It used to make no frames without mailbox present mode,
+  which AMD's driver does not have. Under FIFO it works when the display's refresh is at least 2.1 times the game's frame
+  rate: 126 Hz for 60 fps, 252 Hz for 120 fps.
 - **The performance overlay shows both rates** with frame generation on, e.g. `120 fps · 240 shown`, and now reports
   the active Raiders frame limit instead of a hardcoded 60.
 - **Hardened command lifetime, clocks, and catch-up sync.** NVN command recordings stay pinned through replay; the world
@@ -77,26 +98,22 @@ game's own vertex layout in the frame dump, and a corrected note about the overl
   present before running a second calc so catch-up frames do not overwrite the prior frame's uniform ring data; and a
   redrawn frame skips a re-recorded command list instead of crashing (with fuller crash logs elsewhere).
 
-**Tested** on update 65536 with all of the changes above together, except the white streak fix, which is newer (see under
-the table), on the hardware and settings listed at the top: one 25.6-minute session through several stages, a raid stage
-included, at native 1440p (`raiders_res = 1440p`, `raiders_3d = full`, `smaa = high`) with `frame_gen = 2x` and
-`fps_limit = unlimited` on a 360 Hz display.
+**Tested** on update 65536, on the hardware listed at the top: one 18-minute session on exactly this code, at native 1440p
+(`raiders_res = 1440p`, `raiders_3d = full`, `smaa = high`) with `frame_gen = fsr4`, object motion on, `fps_limit =
+unlimited` and `vk_present = immediate` on a 360 Hz display.
 
-| Measured over the whole session | Result |
+| Measured | Result |
 | --- | --- |
-| Real frame rate | 165 fps median, 170 average (menus and loading included) |
-| Shown frame rate, with the made frames | 262 fps average |
-| Heaviest part, about 70 seconds of the raid stage | 70 real fps average (64 to 76), about 140 shown, longest frame 32 ms |
-| Game speed | 60.0 updates a second median; it only fell below 58 around loading |
-| Pauses over 50 ms | only around loading (longest 416 ms), except one of 119 ms a few seconds after a stage loaded |
+| Real frame rate in 3D scenes (14.8 minutes, without menus and loading) | 156 fps median, 157 average, mostly between 129 and 194 |
+| Shown frame rate there, with the made frames | 313 fps median, 313 average |
+| Heaviest minute | 136 real fps average (126 to 144), about 272 shown |
+| Game speed | 60.0 updates a second median; it fell below 58 only for moments around loading |
+| Pauses over 50 ms | in short bursts around loading (longest 365 ms), and one of 57 ms in the middle of play, see the known issues |
 | Stability | clean exit, no errors in the log |
 
-The figures come from the game's own log (`TOTK_TRACE=perf`). Scripted runs of the camp, swimming in ink and a raid stage
-also finished cleanly on the same code.
-
-The white streak fix is newer than these figures. Scripted runs of the camp and a raid stage with it on and off showed no
-measurable difference in frame rate. A development build with the same fix was then played for 38.7 minutes: nothing
-looked wrong, and the log had no errors.
+The figures come from the game's own log, in steps of 5 seconds. A 32-minute session before it, on a development build with
+the same changes and some debugging tools that are not published here, gave nearly the same: 157 fps median, 314 shown, and
+a clean exit.
 
 **About these numbers**
 
@@ -105,18 +122,27 @@ faster than most. Treat the frame rates as fairly arbitrary for any other PC: th
 machine, not what to expect on yours. Slower hardware will get lower numbers.
 
 Known issues:
-- Slight loading-screen flicker. The stall guard and the catch-up present sync reduced it a lot and none was noticed in the
-  session above, but it can still show now and then on the large loading screen. Unknown if it is related to frame
+- Slight loading-screen flicker. The stall guard and the catch-up present sync reduced it a lot and none was reported from
+  the session above, but it can still show now and then on the large loading screen. Unknown if it is related to frame
   generation or 1440p rendering.
-- Busy raid floors are still much heavier than the rest of the game (about 70 real fps with frame generation on, where most
-  of the session above ran at 130 to 170). The CPU side of the renderer is most of what is left.
-- With no frame rate limit, frame generation switches itself off whenever the game runs too fast for the display to show
-  twice as many frames (above about 171 fps at 360 Hz), and on again below that. A limit under that point keeps it on.
+- Busy raid floors are still the heaviest part of the game: about 99 fps in a scripted Floor 3 fight without frame
+  generation. The CPU side of the renderer is most of what is left.
+- One pause of 145 ms in the middle of the 32-minute session waited for the graphics card. The two sessions before it and
+  the one after it had none like it, and its cause is unknown.
+- Object motion can cause one short stutter (35 to 50 ms) the first time a new kind of mesh comes into view.
+- With no frame rate limit, frame generation pauses whenever the game runs too fast for it, and goes on again below that:
+  above about 171 fps at 360 Hz with vsync, and above 378 with `vk_present = immediate`, where the picture can tear.
+- FSR: effects, ink shots and splashes, water and swaying plants have no motion of their own to give, so they can smear or
+  show double in the made frames.
+- FSR 4 takes 10 to 14 seconds to set up the first time (the built-in 2x runs meanwhile) and keeps about 600 MB of graphics
+  memory until the game is closed. FSR 3 uses about 1.7 GB while it is on. Both are Windows only and were only tested on an
+  RX 9070 XT.
 - The raid, sea and crash fixes were only tested on one AMD card (RX 9070 XT) and on Windows.
 - Audio crackling/static has been heard in earlier long uncapped sessions with the tick on.
 - Forced 2-step test mode (`raiders_tick = 2`) skips the early present wait because it hung at boot (`procFrame 17`,
   cause open); automatic catch-up and other modes are unaffected.
-- Frame generation also interpolates the game's own UI, so the HUD can ghost; fast motion can smear; 2x only.
+- The built-in 2x also interpolates the game's own UI, so the HUD can ghost there. Fast motion can smear with all three, and
+  none makes more than one frame between two of the game's.
 - Above about 190 fps the CPU side of the renderer (NVN-to-Vulkan replay) is the limit.
 
 <a href="https://recomplauncher.com/game/spr-recomp-project"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
