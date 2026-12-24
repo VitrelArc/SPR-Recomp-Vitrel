@@ -4372,3 +4372,33 @@ void vk_exec_op_draw(VkExec *ex, uint32_t op, const void *payload) {
     DP.ticks[DP_OPS] += total > inside ? total - inside : 0;
     DP.ops++;
 }
+
+// ubo_info's choice for cbuf slot 3.. of stage st, after bind_resources built (or kept) the draw's sets: a shadow copy
+// of this submission's inline updates, the submit call's snapshot, a transient copy of an unaligned host range, or the
+// backing itself. Only reads: no copy is made, nothing is counted (vk_usnap_find counts a hit).
+const void *vk_exec_ubo_bytes(const VkExec *ex, int st, int slot, uint32_t read, uint64_t *n, int *src) {
+    *n = 0, *src = VK_EXEC_UB_ZERO;
+    if (slot < 3 || slot - 3 >= 18 || slot == 17) return NULL;
+    if (!__atomic_load_n(&LIM.ubo_max, __ATOMIC_ACQUIRE)) limits_init();
+    const p_bind_buf *b = &ex->ubo[st][slot - 3];
+    uint64_t max = LIM.ubo_max, align = LIM.ubo_align, un = b->size < max ? b->size : max;
+    if (read && read < un) un = read;
+    if (!b->size || !b->addr) return NULL;
+    for (int i = 0; i < UBS_N; i++)
+        if (UBS[i].fence == ex->fence && UBS[i].addr == b->addr && UBS[i].n == un && UBS[i].cpu &&
+            UBS[i].upto == UPD.n && UBS[i].cb == ex->cb)
+            return *n = un, *src = VK_EXEC_UB_SHADOW, UBS[i].cpu;
+    uint64_t sn = b->size < max ? b->size : max;
+    VkDescriptorBufferInfo bi;
+    if (vk_usnap_find(b->addr, sn, align, &bi)) {
+        const void *p = vk_usnap_bytes(b->addr, sn);
+        if (p) return *n = sn, *src = VK_EXEC_UB_SNAP, p;
+    }
+    VkMemSpan sp;
+    if (!vk_mem_resolve(b->addr, 1, &sp)) return NULL;
+    uint64_t bn = b->size < sp.avail ? b->size : sp.avail;
+    if (bn > max) bn = max;
+    if (sp.alloc) return *n = bn, *src = sp.offset % align ? VK_EXEC_UB_ZERO : VK_EXEC_UB_DEVICE, NULL;
+    *n = bn, *src = sp.offset % align ? VK_EXEC_UB_COPY : VK_EXEC_UB_DIRECT;
+    return (const void *)(uintptr_t)b->addr;
+}

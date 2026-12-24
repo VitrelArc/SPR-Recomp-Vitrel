@@ -46,6 +46,9 @@ static struct {
     int on;                     // this submission has a snapshot
     uint64_t fence, gen;
     Arena *arena;
+    uint8_t *cpu;               // the same bytes in memory the CPU reads fast (vk_usnap_keep_cpu_copy)
+    uint64_t cpu_cap;           // allocated bytes in cpu
+    uint64_t cpu_used;          // bytes of it that are this submission's (0: no copy)
     Rng *col;                   // collected ranges
     int ncol, ccol;
     Reg *reg;                   // merged, sorted by lo, disjoint
@@ -58,6 +61,9 @@ static struct {
 
 static Arena *free_arenas;
 static PlatMutex free_lock = PLAT_MUTEX_INIT;
+static int cpu_wanted;
+
+void vk_usnap_keep_cpu_copy(int on) { __atomic_store_n(&cpu_wanted, on != 0, __ATOMIC_RELEASE); }
 
 static void *grow(void *p, int *cap, size_t elem) {
     int n = *cap ? *cap * 2 : 1024;
@@ -229,7 +235,7 @@ static void summary(void) {
 
 void vk_usnap_begin(const uint64_t *handles, int n, uint64_t fence) {
     if (!U.mode) U.mode = rt_knob("UBO_SNAPSHOT", "1") + 1;   // stored +1: 0 is "not read yet"
-    U.on = 0, U.fence = fence, U.gen++;
+    U.on = 0, U.fence = fence, U.gen++, U.cpu_used = 0;
     summary();
     if (!RT_KNOB_ON(U.mode - 1)) {
         U.off_subs++;
@@ -264,8 +270,32 @@ void vk_usnap_begin(const uint64_t *handles, int n, uint64_t fence) {
     }
     if (!U.nreg) return;
     if (!(U.arena = arena_get(total))) return;
-    for (int i = 0; i < U.nreg; i++)
-        memcpy(U.arena->map + U.reg[i].off, (const void *)(uintptr_t)U.reg[i].lo, U.reg[i].hi - U.reg[i].lo);
+    // Reading the mapped arena back is very slow where it is device memory, so whoever needs the bytes on the CPU gets a
+    // copy in cached memory, and the arena is filled from that: both hold the same bytes.
+    int keep = __atomic_load_n(&cpu_wanted, __ATOMIC_ACQUIRE);
+    if (keep && total > U.cpu_cap) {
+        uint64_t cap = total < ARENA_MIN ? ARENA_MIN : (total + (1u << 20) - 1) & ~(uint64_t)((1u << 20) - 1);
+        free(U.cpu);
+        U.cpu = malloc(cap);
+        U.cpu_cap = U.cpu ? cap : 0;
+        if (!U.cpu) {
+            static int logged;
+            if (!logged) logged = 1, rt_log("vk_usnap: no memory for a CPU copy of %llu bytes",
+                                            (unsigned long long)cap);
+            keep = 0;
+        }
+    }
+    if (keep && U.cpu) {
+        for (int i = 0; i < U.nreg; i++) {
+            uint64_t off = U.reg[i].off, len = U.reg[i].hi - U.reg[i].lo;
+            memcpy(U.cpu + off, (const void *)(uintptr_t)U.reg[i].lo, len);
+            memcpy(U.arena->map + off, U.cpu + off, len);
+        }
+        U.cpu_used = total;
+    } else {
+        for (int i = 0; i < U.nreg; i++)
+            memcpy(U.arena->map + U.reg[i].off, (const void *)(uintptr_t)U.reg[i].lo, U.reg[i].hi - U.reg[i].lo);
+    }
     vmaFlushAllocation(vk_ctx()->vma, U.arena->alloc, 0, total);   // a no-op on coherent memory
     U.on = 1;
     U.subs++, U.regions += (uint64_t)U.nreg, U.bytes += total, U.copy_ns += kern_now_ns() - t0;
@@ -273,7 +303,7 @@ void vk_usnap_begin(const uint64_t *handles, int n, uint64_t fence) {
 
 void vk_usnap_end(uint64_t fence) {
     if (U.arena) vk_completion_add(fence, arena_done, U.arena), U.arena = NULL;
-    U.on = 0, U.gen++;
+    U.on = 0, U.gen++, U.cpu_used = 0;
 }
 
 // First region whose end is above a.
@@ -303,6 +333,13 @@ int vk_usnap_find(uint64_t addr, uint64_t n, uint64_t align, VkDescriptorBufferI
 const void *vk_usnap_bytes(uint64_t addr, uint64_t n) {
     VkDescriptorBufferInfo b;
     return vk_usnap_find(addr, n, 1, &b) ? U.arena->map + b.offset : NULL;
+}
+
+const void *vk_usnap_cpu_bytes(const void *mapped, uint64_t n) {
+    if (!mapped || !U.on || !U.arena || !U.cpu || !U.cpu_used) return mapped;
+    uintptr_t base = (uintptr_t)U.arena->map, p = (uintptr_t)mapped;
+    if (p < base || p - base > U.cpu_used || n > U.cpu_used - (p - base)) return mapped;
+    return U.cpu + (p - base);
 }
 
 int vk_usnap_why(uint64_t addr, uint64_t n) {
@@ -342,6 +379,10 @@ uint64_t vk_usnap_arena_bytes(void) { return __atomic_load_n(&arena_total, __ATO
 
 // The arenas back on the free list (vk_exec_draw_shutdown: the device is idle, every completion ran).
 void vk_usnap_shutdown(void) {
+    free(U.cpu);
+    U.cpu = NULL;
+    U.cpu_cap = 0;
+    U.cpu_used = 0;
     plat_mutex_lock(&free_lock);
     for (Arena *a = free_arenas, *next; a; a = next) next = a->next, vmaDestroyBuffer(vk_ctx()->vma, a->buf, a->alloc), free(a);
     free_arenas = NULL;

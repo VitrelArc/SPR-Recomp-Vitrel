@@ -299,6 +299,10 @@ void vk_mem_pick(VkMemSpan *sp);
 void vk_mem_gpu_wrote(const VkMemSpan *sp, uint64_t size);
 // Uniform blocks as of the submit call (vk_usnap.c): vk_exec_record copies the uniform ranges a submission binds before
 // it records, ubo bindings take the copy (0: not copied, bind memory), GPU writes of the replay drop the copies they touch.
+// vk_usnap_keep_cpu_copy: from the next submission on, the copy also stays in memory the CPU reads fast. vk_usnap_cpu_bytes
+// gives that copy of what vk_usnap_bytes returned, or mapped itself when there is none.
+void vk_usnap_keep_cpu_copy(int on);
+const void *vk_usnap_cpu_bytes(const void *mapped, uint64_t n);
 void vk_usnap_begin(const uint64_t *handles, int n, uint64_t fence);
 void vk_usnap_end(uint64_t fence);
 int vk_usnap_find(uint64_t addr, uint64_t n, uint64_t align, VkDescriptorBufferInfo *out);

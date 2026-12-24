@@ -196,6 +196,13 @@ void vk_dump_dispatch(VkExec *ex, const GfxShader *cs, VkPipeline p, const VkPip
 void vk_dump_copy(VkExec *ex, uint32_t op, const void *payload);   // before a copy or texture clear is replayed
 void vk_dump_present(uint64_t frame);    // vk_be_present: waits for the dump frame's copies and closes the logs
 
+// What a uniform binding of the draw just prepared reads (vk_exec_draw.c, following ubo_info): cbuf slot 3.. of an
+// NVN stage, with the bytes the shader can read (VkPipeBinding.ubo_read, 0 any). The source says when the bytes are
+// fixed: a copy at record time (SHADOW: with this submission's inline updates; SNAP: as of the submit call; COPY), or
+// guest memory the GPU reads when it runs (DIRECT), or device memory the CPU cannot read (DEVICE, NULL returned).
+enum { VK_EXEC_UB_ZERO, VK_EXEC_UB_SHADOW, VK_EXEC_UB_SNAP, VK_EXEC_UB_COPY, VK_EXEC_UB_DIRECT, VK_EXEC_UB_DEVICE };
+const void *vk_exec_ubo_bytes(const VkExec *ex, int st, int slot, uint32_t read, uint64_t *n, int *src);
+
 // c0, the NVN driver constant bank of one stage (vk_exec_draw.c; TOTK_FIX_C0=0 binds zeros instead): bank is
 // VK_C0_BYTES, stage an NVN stage (0 vertex, 1 fragment, 5 compute), ssbo and ubo the 16 bound slots of that stage.
 #define VK_C0_BYTES GFX_C0_BYTES
