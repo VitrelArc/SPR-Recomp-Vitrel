@@ -67,7 +67,7 @@ more than 2 ms off, the 99th percentile) and the time the present calls of a job
 - Experimental: artifacts around fast or occluded motion are expected.
 - Under FIFO it needs a display of at least 2.1 times the game's rate; a 60 Hz or 120 Hz display gets no made frames
   at a game rate of 60.
-- The performance overlay's frame rate counts game frames only; while frames are being made it adds the shown rate next to it, as the `fg:` line does.
+- The performance overlay's frame rate counts game frames only; while frames are being made it adds the shown rate next to it, as the `fg:` line does. When the game runs too fast for 2x on the display, the full overlay says `Frame gen paused: above N fps` instead. N is the display's refresh divided by 2.1 under FIFO, and half the refresh plus 5% under mailbox and immediate (171 and 189 fps at 360 Hz).
 
 ## Attribution
 

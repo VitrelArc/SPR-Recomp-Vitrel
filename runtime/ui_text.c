@@ -390,6 +390,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_OV_FMT_FSR] = "AMD FSR 1, sharpness %d%%", [UI_MENU_OV_SCALE_NONE] = "none (1:1)",
     [UI_MENU_OV_SCALE_BILINEAR] = "bilinear",
     [UI_MENU_OV_SHOWN] = "Shown %.0f fps (2x)",
+    [UI_MENU_OV_FG_PAUSED] = "Frame gen paused: above %d fps",
 };
 
 static const char *const text_ru[UI_TEXT_COUNT] = {
@@ -764,6 +765,7 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_OV_FMT_FSR] = "AMD FSR 1, резкость %d%%", [UI_MENU_OV_SCALE_NONE] = "нет (1:1)",
     [UI_MENU_OV_SCALE_BILINEAR] = "билинейное",
     [UI_MENU_OV_SHOWN] = "На экране %.0f к/с (2x)",
+    [UI_MENU_OV_FG_PAUSED] = "Генерация на паузе: выше %d к/с",
 };
 
 static const char *const text_ko[UI_TEXT_COUNT] = {
@@ -1117,6 +1119,7 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_OV_FMT_FSR] = "AMD FSR 1, 선명도 %d%%", [UI_MENU_OV_SCALE_NONE] = "없음 (1:1)",
     [UI_MENU_OV_SCALE_BILINEAR] = "바이리니어",
     [UI_MENU_OV_SHOWN] = "화면 %.0f fps (2x)",
+    [UI_MENU_OV_FG_PAUSED] = "프레임 생성 일시 중지: %d fps 초과",
 };
 
 #define SWKBD_ONLY(name, ...) static const char *const name[UI_TEXT_COUNT] = {SWKBD(__VA_ARGS__)}

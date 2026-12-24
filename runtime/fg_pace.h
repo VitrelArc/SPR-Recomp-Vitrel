@@ -40,6 +40,12 @@ static inline int fg_pace_fifo_ok(int64_t interval, double refresh_hz) {
     return refresh_hz * (double)interval >= FG_FIFO_ROOM * 1e9;
 }
 
+// The game's highest rate with 2x under each of the two rules above, for the overlay's "paused" line.
+static inline double fg_pace_max_fps(int fifo, double refresh_hz) {
+    if (refresh_hz <= 0) refresh_hz = 60.0;
+    return fifo ? refresh_hz / FG_FIFO_ROOM : refresh_hz * 1.05 / 2;
+}
+
 // The spread of the shown frames' spacing (the fg: 5 s line): each flip-to-flip gap's distance from interval / 2 goes
 // into one of FG_DEV_BUCKETS buckets FG_DEV_STEP wide, the last one taking everything above.
 #define FG_DEV_BUCKETS 201

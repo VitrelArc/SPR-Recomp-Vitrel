@@ -194,7 +194,8 @@ typedef enum {
     UI_MENU_OV_FMT_FSR,       // "AMD FSR 1, sharpness %d%%"
     UI_MENU_OV_SCALE_NONE, UI_MENU_OV_SCALE_BILINEAR,
     UI_MENU_OV_SHOWN,
-    UI_MENU_LAST_ID = UI_MENU_OV_SHOWN,
+    UI_MENU_OV_FG_PAUSED,     // frame generation is on but makes no frames: the game is faster than %d fps
+    UI_MENU_LAST_ID = UI_MENU_OV_FG_PAUSED,
     UI_TEXT_COUNT
 } UiTextId;
 

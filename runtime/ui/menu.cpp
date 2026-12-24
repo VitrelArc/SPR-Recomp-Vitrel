@@ -1466,6 +1466,7 @@ static void perf_full_draw(const MenuTarget *t, float scale, const PerfStats &s)
         ImGui::EndTable();
     }
     if (s.fg_on) ImGui::TextColored(fps_c, menu_text(UI_MENU_OV_SHOWN), s.shown_fps);
+    else if (s.fg_paused) ImGui::TextColored(fps_c, menu_text(UI_MENU_OV_FG_PAUSED), s.fg_paused);
     float top = s.frame_ms_max > 50 ? s.frame_ms_max : 50;
     // as wide as the panel the tables size; the plot does not count toward that width, so the panel can still shrink
     ImGuiWindow *win = ImGui::GetCurrentWindow();

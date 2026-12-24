@@ -78,6 +78,7 @@ static void frames_summary(PerfStats *s, uint64_t now) {   // (lock held)
     s->fps = n && sum > 0 ? (float)(n * 1000.0 / sum) : 0;
     s->shown_fps = sum > 0 ? (float)((n + made) * 1000.0 / sum) : 0;
     vk_fg_counts(&s->fg_on);
+    s->fg_paused = vk_fg_paused();
     s->frame_ms_avg = n ? (float)(sum / n) : 0;
     s->frame_ms_max = (float)mx;
     for (int i = 0; i < PERF_HISTORY; i++) {   // oldest first; frames not seen yet read 0

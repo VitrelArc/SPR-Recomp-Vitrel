@@ -60,6 +60,16 @@ int main(void) {
     CHECK(!fg_pace_fifo_ok(16666667, 0.0));                // unknown refresh counts as 60 Hz
     CHECK(fg_pace_fifo_ok(40 * MS, 0.0));                  // 25 fps fits 60 Hz
     CHECK(fg_pace_fifo_ok(4 * MS, 525.0) && !fg_pace_fifo_ok(4 * MS, 524.0));   // 250 fps, the interval's floor
+    // the rate the overlay names: just below it a frame is made, just above it none (both rules, up to the 250 fps clamp)
+    for (int fifo = 0; fifo < 2; fifo++)
+        for (double hz = 60; hz <= 360; hz += 12) {
+            double max = fg_pace_max_fps(fifo, hz);
+            int64_t slower = (int64_t)(1e9 / (max * 0.999)), faster = (int64_t)(1e9 / (max * 1.001));
+            CHECK(fifo ? fg_pace_fifo_ok(slower, hz) : !fg_pace_over_refresh(slower, hz));
+            CHECK(fifo ? !fg_pace_fifo_ok(faster, hz) : fg_pace_over_refresh(faster, hz));
+        }
+    CHECK((int)fg_pace_max_fps(1, 360.0) == 171 && (int)fg_pace_max_fps(0, 360.0) == 189);
+    CHECK(fg_pace_max_fps(1, 0.0) == fg_pace_max_fps(1, 60.0));   // unknown refresh counts as 60 Hz
     // spacing buckets: 0.1 ms wide around interval / 2, both sides, the last one taking the rest
     CHECK(fg_pace_dev_bucket(8333333, 16666667) == 0);
     CHECK(fg_pace_dev_bucket(8333333 + 150000, 16666667) == 1);

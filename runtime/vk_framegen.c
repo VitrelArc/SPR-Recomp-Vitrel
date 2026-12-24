@@ -79,6 +79,8 @@ static struct {
 // without it.
 static PlatMutex fgl = PLAT_MUTEX_INIT;
 static uint64_t made_total, last_made_ns;
+static uint64_t last_paused_ns;       // the last frame that got no made frame because the game is too fast for 2x here
+static uint32_t paused_max_fps;       // ... and the game's highest rate that would have got one
 enum { SAY_HDR = 1, SAY_MODE = 2, SAY_GAME = 4, SAY_FMT = 8, SAY_BLIT = 16 };
 
 uint64_t vk_fg_counts(int *active) {
@@ -87,6 +89,17 @@ uint64_t vk_fg_counts(int *active) {
         *active = last && kern_now_ns() - last < 1000000000ull && !strcmp(cfg_value("TOTK_FRAME_GEN"), "2x");
     }
     return __atomic_load_n(&made_total, __ATOMIC_RELAXED);
+}
+
+int vk_fg_paused(void) {
+    uint64_t last = __atomic_load_n(&last_paused_ns, __ATOMIC_ACQUIRE);
+    if (!last || kern_now_ns() - last >= 1000000000ull || strcmp(cfg_value("TOTK_FRAME_GEN"), "2x")) return 0;
+    return (int)__atomic_load_n(&paused_max_fps, __ATOMIC_RELAXED);
+}
+
+static void note_paused(uint64_t now, int fifo) {
+    __atomic_store_n(&paused_max_fps, (uint32_t)fg_pace_max_fps(fifo, gfx_window_refresh_hz()), __ATOMIC_RELAXED);
+    __atomic_store_n(&last_paused_ns, now, __ATOMIC_RELEASE);
 }
 
 static void say(int bit, const char *msg, int arg) {
@@ -387,7 +400,7 @@ static int record(VkImage src, VkFormat fmt, int w, int h, const int crop[4]) {
                    hz > 0 ? hz : 60.0, ok ? "made frames on" : "no made frames", FG_FIFO_ROOM * fps, fps);
         }
         S.fifo_ok = ok + 1;
-        if (!ok) skip = 2, S.interval = iv;
+        if (!ok) skip = 2, S.interval = iv, note_paused(now, 1);
     } else if (strcmp(mode, "mailbox") && strcmp(mode, "immediate")) {
         skip = 1;
         if (!(S.said & SAY_MODE)) S.said |= SAY_MODE, rt_log("fg: present mode %s: no made frames", mode);
@@ -417,7 +430,7 @@ static int record(VkImage src, VkFormat fmt, int w, int h, const int crop[4]) {
     if (hitch) S.hitch++;
     if (!ensure_images(c, (uint32_t)cw, (uint32_t)ch)) return 0;
     int blend = S.have_prev && !hitch;   // ensure_images cleared have_prev on a new size
-    if (blend && fg_pace_over_refresh(S.interval, gfx_window_refresh_hz())) blend = 0, S.over++;   // the display cannot show 2x
+    if (blend && fg_pace_over_refresh(S.interval, gfx_window_refresh_hz())) blend = 0, S.over++, note_paused(now, 0);   // the display cannot show 2x
     if (!blend && !hitch && !S.fresh && !S.have_prev) S.no_hist++;
     S.real++;
 
