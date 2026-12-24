@@ -280,6 +280,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                                    "below 60 FPS it takes extra steps, above 60 some frames only redraw. Changes apply "
                                    "immediately.",
     [UI_MENU_RAIDERS_LIMIT_DISABLED] = "Needs Game speed correction (Advanced, Testing) not set to Off (restart)",
+    [UI_MENU_RAIDERS_LIMIT_VERSION] = "Needs game update 1.1.0 (65536), this is another version",
     [UI_MENU_FRAME_GEN] = "Frame generation",
     [UI_MENU_FRAME_GEN_DESC] = "Experimental. Shows a made-up frame between each two of the game's, doubling the shown "
                                "frame rate. It adds a little input lag and can smear fast motion. FSR 3 and "
@@ -664,6 +665,7 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
                                    "применяются сразу.",
     [UI_MENU_RAIDERS_LIMIT_DISABLED] = "Нужна «Коррекция скорости игры» (Дополнительно, Тесты), отличная от «Выкл.» "
                                        "(перезапуск)",
+    [UI_MENU_RAIDERS_LIMIT_VERSION] = "Нужно обновление игры 1.1.0 (65536): эта сборка сделана из другой версии игры",
     [UI_MENU_FRAME_GEN] = "Генерация кадров",
     [UI_MENU_FRAME_GEN_DESC] = "Экспериментально. Показывает созданный кадр между каждыми двумя кадрами игры, удваивая "
                                "видимую частоту кадров. Немного увеличивает задержку ввода и может размывать быстрое "
@@ -1031,6 +1033,7 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
                                    "미만에서는 추가 단계를 실행하고, 60 초과에서는 일부 프레임을 다시 그리기만 합니다. "
                                    "변경 사항은 즉시 적용됩니다.",
     [UI_MENU_RAIDERS_LIMIT_DISABLED] = "게임 속도 보정(고급, 테스트)이 끄기가 아니어야 합니다(재시작)",
+    [UI_MENU_RAIDERS_LIMIT_VERSION] = "게임 업데이트 1.1.0(65536)이 필요합니다. 이 빌드는 다른 게임 버전으로 만들어졌습니다",
     [UI_MENU_FRAME_GEN] = "프레임 생성",
     [UI_MENU_FRAME_GEN_DESC] = "실험적 기능입니다. 게임의 두 프레임 사이마다 생성한 프레임을 표시해 보이는 프레임 레이트를 "
                                "두 배로 늘립니다. 입력 지연이 약간 늘고 빠른 움직임이 번질 수 있습니다. FSR 3과 FSR 4는 "

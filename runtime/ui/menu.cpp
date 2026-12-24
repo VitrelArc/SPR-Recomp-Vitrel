@@ -726,7 +726,10 @@ static void row_fps_limit() {
         names[N - 2] = display;
     }
     if (raiders()) {
-        if (!raiders_tick_active()) opt_disable_next(UI_MENU_RAIDERS_LIMIT_DISABLED);
+        // The row stays in a build whose game version has no speed correction (recomp/raiders_timing.py knows the
+        // update 65536 only) and says why it does nothing: there every frame is one game step.
+        if (rt_patch_set("raiderstick") < 0) opt_disable_next(UI_MENU_RAIDERS_LIMIT_VERSION);
+        else if (!raiders_tick_active()) opt_disable_next(UI_MENU_RAIDERS_LIMIT_DISABLED);
     } else if (!rt_game_version && !frame_step_realtime()) opt_disable_next(UI_MENU_FPS_NEEDS_REALTIME);
     const char *set = cfg_get("TOTK_FPS_LIMIT"), *old = cfg_get("TOTK_FPS60");
     int cur = (!set || !*set) && old && !strcmp(old, "0") ? 0 : -1;
@@ -806,7 +809,7 @@ static void row_window_mode(void) {
 static void tab_screen(float scale) {
     opt_begin("##screen", scale);
     row_window_mode();
-    if (raiders() && rt_patch_set("raiderstick") >= 0) row_fps_limit();
+    if (raiders()) row_fps_limit();
     row_output_res();
     if (!rt_game_version && !raiders()) rows_dkb_wide();
     else row_window_size();
