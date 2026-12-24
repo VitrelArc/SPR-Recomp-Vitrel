@@ -18,7 +18,7 @@ The made frame is shown first, and the game's own frame half an interval later. 
 
 ## Turning it on
 
-In the menu under Screen, or `frame_gen = 2x`, `fsr3` or `fsr4` in `dkb.ini`, or `TOTK_FRAME_GEN` in the environment. It can be changed while running; turning it off frees the images.
+In the menu under Frame gen & upscaling, or `frame_gen = 2x`, `fsr3` or `fsr4` in `dkb.ini`, or `TOTK_FRAME_GEN` in the environment. It can be changed while running; turning it off frees the images.
 
 ## FSR 3 and FSR 4
 

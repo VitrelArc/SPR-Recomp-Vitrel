@@ -29,6 +29,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_TITLE] = "Settings",
     [UI_MENU_TAB_SCREEN] = "Screen", [UI_MENU_TAB_GAME] = "Game", [UI_MENU_TAB_SOUND] = "Sound",
     [UI_MENU_TAB_CONTROLS] = "Controls", [UI_MENU_TAB_MENU] = "Menu", [UI_MENU_TAB_ADVANCED] = "Advanced",
+    [UI_MENU_TAB_SCALING] = "Frame gen & upscaling",
     [UI_MENU_CONTINUE] = "Continue", [UI_MENU_QUIT] = "Quit game",
     [UI_MENU_ON] = "On", [UI_MENU_OFF] = "Off", [UI_MENU_AUTO] = "Automatic", [UI_MENU_DEFAULT_MARK] = "default",
     [UI_MENU_AFTER_RESTART] = "after restart", [UI_MENU_SET_BY_ENV] = "set by environment variable",
@@ -57,6 +58,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_PERF_LINE_FPS] = "%.0f fps",
     [UI_PERF_LINE_FPS_SHOWN] = "%.0f fps · %.0f shown",
     [UI_MENU_GRAPHICS] = "Picture",
+    [UI_MENU_UPSCALING] = "Upscaling",
     [UI_MENU_OUTPUT_RES] = "Render resolution",
     [UI_MENU_ULTRAWIDE] = "Ultrawide",
     [UI_MENU_ULTRAWIDE_DESC] = "Expand the camera's horizontal view for 21:9 or 32:9. Menus keep their proportions. "
@@ -408,6 +410,7 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_TITLE] = "Настройки",
     [UI_MENU_TAB_SCREEN] = "Экран", [UI_MENU_TAB_GAME] = "Игра", [UI_MENU_TAB_SOUND] = "Звук",
     [UI_MENU_TAB_CONTROLS] = "Управление", [UI_MENU_TAB_MENU] = "Меню", [UI_MENU_TAB_ADVANCED] = "Дополнительно",
+    [UI_MENU_TAB_SCALING] = "Кадры и апскейлинг",
     [UI_MENU_CONTINUE] = "Продолжить", [UI_MENU_QUIT] = "Выйти из игры",
     [UI_MENU_ON] = "Вкл.", [UI_MENU_OFF] = "Выкл.", [UI_MENU_AUTO] = "Автоматически",
     [UI_MENU_DEFAULT_MARK] = "по умолчанию",
@@ -438,6 +441,7 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_PERF_LINE_FPS] = "%.0f к/с",
     [UI_PERF_LINE_FPS_SHOWN] = "%.0f к/с · %.0f на экране",
     [UI_MENU_GRAPHICS] = "Изображение",
+    [UI_MENU_UPSCALING] = "Апскейлинг",
     [UI_MENU_OUTPUT_RES] = "Разрешение рендеринга",
     [UI_MENU_ULTRAWIDE] = "Ультраширокий экран",
     [UI_MENU_ULTRAWIDE_DESC] = "Расширяет обзор камеры по горизонтали для 21:9 или 32:9. Меню сохраняют пропорции. "
@@ -792,6 +796,7 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_TITLE] = "설정",
     [UI_MENU_TAB_SCREEN] = "화면", [UI_MENU_TAB_GAME] = "게임", [UI_MENU_TAB_SOUND] = "사운드",
     [UI_MENU_TAB_CONTROLS] = "조작", [UI_MENU_TAB_MENU] = "메뉴", [UI_MENU_TAB_ADVANCED] = "고급",
+    [UI_MENU_TAB_SCALING] = "프레임 생성 · 업스케일링",
     [UI_MENU_CONTINUE] = "계속하기", [UI_MENU_QUIT] = "게임 종료",
     [UI_MENU_ON] = "켜기", [UI_MENU_OFF] = "끄기", [UI_MENU_AUTO] = "자동", [UI_MENU_DEFAULT_MARK] = "기본값",
     [UI_MENU_AFTER_RESTART] = "재시작 후 적용", [UI_MENU_SET_BY_ENV] = "환경 변수로 설정됨",
@@ -819,6 +824,7 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_PERF_LINE_FPS] = "%.0f fps",
     [UI_PERF_LINE_FPS_SHOWN] = "%.0f fps · 화면 %.0f fps",
     [UI_MENU_GRAPHICS] = "화질",
+    [UI_MENU_UPSCALING] = "업스케일링",
     [UI_MENU_OUTPUT_RES] = "렌더링 해상도",
     [UI_MENU_ULTRAWIDE] = "울트라와이드",
     [UI_MENU_ULTRAWIDE_DESC] = "21:9 또는 32:9 화면에 맞게 카메라의 가로 시야를 넓힙니다. 메뉴는 비율을 유지합니다. "

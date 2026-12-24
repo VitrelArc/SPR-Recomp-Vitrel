@@ -450,7 +450,7 @@ extern "C" void menu_vk_release(void) {
 // TOTK_MENU_TEST_SET=<frame>:<key>=<value>[,<key>=<value>...][;<frame>:...]: cfg_set of each key (TOTK_ prefix
 // optional) at that presented frame; changes live settings with no input, menu open or not. totk.ini is written only by
 // the pseudo-key SAVE=1 (cfg_save, as a row change does; a failed write shows the menu's save note).
-enum { TAB_SCREEN, TAB_GAME, TAB_SOUND, TAB_CONTROLS, TAB_MENU, TAB_ADVANCED, TAB_COUNT };
+enum { TAB_SCREEN, TAB_SCALING, TAB_GAME, TAB_SOUND, TAB_CONTROLS, TAB_MENU, TAB_ADVANCED, TAB_COUNT };
 enum { TEST_PAGE_FRAMES = 30, TEST_SETS = 16 };
 struct TestSet { uint64_t frame; char key[64], value[64]; };
 static struct {
@@ -806,14 +806,7 @@ static void row_window_mode(void) {
 static void tab_screen(float scale) {
     opt_begin("##screen", scale);
     row_window_mode();
-    if (raiders()) {
-        if (rt_patch_set("raiderstick") >= 0) row_fps_limit();
-        static const UiTextId fg[] = {UI_MENU_OFF, UI_MENU_FRAME_GEN_2X, UI_MENU_FRAME_GEN_FSR3, UI_MENU_FRAME_GEN_FSR4};
-        opt_choice("TOTK_FRAME_GEN", UI_MENU_FRAME_GEN, fg, IM_ARRAYSIZE(fg), UI_MENU_FRAME_GEN_DESC);
-        // vk_object_motion.c: only FSR reads motion vectors, so it is off without FSR and comes on with it unless turned off
-        if (strncmp(cfg_value("TOTK_FRAME_GEN"), "fsr", 3)) opt_disable_next(UI_MENU_OBJECT_MOTION_DISABLED, true);
-        opt_toggle("TOTK_OBJECT_MOTION", UI_MENU_OBJECT_MOTION, UI_MENU_OBJECT_MOTION_DESC);
-    }
+    if (raiders() && rt_patch_set("raiderstick") >= 0) row_fps_limit();
     row_output_res();
     if (!rt_game_version && !raiders()) rows_dkb_wide();
     else row_window_size();
@@ -823,7 +816,6 @@ static void tab_screen(float scale) {
     static const UiTextId perf[] = {UI_MENU_PERF_OFF, UI_MENU_PERF_FPS, UI_MENU_PERF_FULL};
     opt_choice("TOTK_PERF_OVERLAY", UI_MENU_PERF_OVERLAY, perf, 3, UI_MENU_PERF_OVERLAY_DESC);
     opt_group(UI_MENU_GRAPHICS);
-    if (rt_game_version) row_render_scale();   // TotK only: Bananza's and Raiders' 3D size is the game's own
     if (raiders()) {   // ov_system.c ov_graphics_scale: the display class the game sizes its output for
         // a wide size replaces the class (except handheld, where raiders_wide_decide leaves it off)
         if (strcmp(cfg_value("TOTK_RAIDERS_WIDE"), "off") && strcmp(cfg_value("TOTK_OPERATION_MODE"), "handheld"))
@@ -831,17 +823,12 @@ static void tab_screen(float scale) {
         static const char *const vals[] = {"1080p", "1440p", "2160p"};
         static const char *const names[] = {"1080p", "1440p", "4K (2160p)"};
         opt_choice_list("TOTK_RAIDERS_RES", UI_MENU_RAIDERS_RES, vals, names, 3, UI_MENU_RAIDERS_RES_DESC);
-        static const UiTextId scene[] = {UI_MENU_RAIDERS_3D_GAME, UI_MENU_RAIDERS_3D_FULL};
-        opt_choice("TOTK_RAIDERS_3D", UI_MENU_RAIDERS_3D, scene, 2, UI_MENU_RAIDERS_3D_DESC);
         // resolution.c raiders_wide_init: a wide output in the game's own resolution table, the cameras widened
         static const char *const wide_vals[] = {"off", "21:9", "3440x1440", "3840x1600", "3840x1620", "32:9", "3840x1080"};
         const char *wide_names[] = {menu_text(UI_MENU_OFF), "21:9 (2560 x 1080)", "21:9 (3440 x 1440)",
                                     "21:9 (3840 x 1600)", "21:9 (3840 x 1620)", "32:9 (3072 x 864)", "32:9 (3840 x 1080)"};
         opt_choice_list("TOTK_RAIDERS_WIDE", UI_MENU_RAIDERS_WIDE, wide_vals, wide_names, 7, UI_MENU_RAIDERS_WIDE_DESC);
     }
-    static const UiTextId up[] = {UI_MENU_UPSCALER_FSR, UI_MENU_UPSCALER_BILINEAR};
-    opt_choice("TOTK_UPSCALER", UI_MENU_UPSCALER, up, 2, UI_MENU_UPSCALER_DESC);
-    opt_slider("TOTK_SHARPNESS", UI_MENU_SHARPNESS, 0, 100, UI_MENU_SHARPNESS_DESC, 5, "%.0f %%");
     static const UiTextId smaa[] = {UI_MENU_OFF, UI_MENU_SMAA_LOW, UI_MENU_SMAA_MEDIUM, UI_MENU_SMAA_HIGH};
     opt_choice("TOTK_SMAA", UI_MENU_SMAA, smaa, 4, UI_MENU_SMAA_DESC);
     static const UiTextId aspect[] = {UI_MENU_ASPECT_FIT, UI_MENU_ASPECT_STRETCH};
@@ -855,6 +842,28 @@ static void tab_screen(float scale) {
     opt_slider("TOTK_HDR_PEAK_NITS", UI_MENU_HDR_PEAK, 400, 10000, UI_MENU_HDR_PEAK_DESC, 50, "%.0f");
     opt_slider("TOTK_HDR_GAME_NITS", UI_MENU_HDR_GAME, 80, 500, UI_MENU_HDR_GAME_DESC, 5, "%.0f");
     opt_slider("TOTK_HDR_UI_NITS", UI_MENU_HDR_UI, 80, 500, UI_MENU_HDR_UI_DESC, 5, "%.0f");
+    opt_end();
+}
+
+// Frame generation and upscaling: what makes frames or pixels the game did not draw itself.
+static void tab_scaling(float scale) {
+    opt_begin("##scaling", scale);
+    if (raiders()) {
+        static const UiTextId fg[] = {UI_MENU_OFF, UI_MENU_FRAME_GEN_2X, UI_MENU_FRAME_GEN_FSR3, UI_MENU_FRAME_GEN_FSR4};
+        opt_choice("TOTK_FRAME_GEN", UI_MENU_FRAME_GEN, fg, IM_ARRAYSIZE(fg), UI_MENU_FRAME_GEN_DESC);
+        // vk_object_motion.c: only FSR reads motion vectors, so it is off without FSR and comes on with it unless turned off
+        if (strncmp(cfg_value("TOTK_FRAME_GEN"), "fsr", 3)) opt_disable_next(UI_MENU_OBJECT_MOTION_DISABLED, true);
+        opt_toggle("TOTK_OBJECT_MOTION", UI_MENU_OBJECT_MOTION, UI_MENU_OBJECT_MOTION_DESC);
+    }
+    opt_group(UI_MENU_UPSCALING);
+    if (rt_game_version) row_render_scale();   // TotK only: Bananza's and Raiders' 3D size is the game's own
+    if (raiders()) {
+        static const UiTextId scene[] = {UI_MENU_RAIDERS_3D_GAME, UI_MENU_RAIDERS_3D_FULL};
+        opt_choice("TOTK_RAIDERS_3D", UI_MENU_RAIDERS_3D, scene, 2, UI_MENU_RAIDERS_3D_DESC);
+    }
+    static const UiTextId up[] = {UI_MENU_UPSCALER_FSR, UI_MENU_UPSCALER_BILINEAR};
+    opt_choice("TOTK_UPSCALER", UI_MENU_UPSCALER, up, 2, UI_MENU_UPSCALER_DESC);
+    opt_slider("TOTK_SHARPNESS", UI_MENU_SHARPNESS, 0, 100, UI_MENU_SHARPNESS_DESC, 5, "%.0f %%");
     opt_end();
 }
 
@@ -1188,7 +1197,7 @@ static void header_raiders(float scale, const char *version) {
     ImGui::Dummy(ImVec2(w, hh));
 }
 
-static const UiTextId kTabNames[TAB_COUNT] = {UI_MENU_TAB_SCREEN, UI_MENU_TAB_GAME, UI_MENU_TAB_SOUND,
+static const UiTextId kTabNames[TAB_COUNT] = {UI_MENU_TAB_SCREEN, UI_MENU_TAB_SCALING, UI_MENU_TAB_GAME, UI_MENU_TAB_SOUND,
                                               UI_MENU_TAB_CONTROLS, UI_MENU_TAB_MENU, UI_MENU_TAB_ADVANCED};
 static int g_tab;               // the tab shown
 static int g_tab_request = -1;  // select this tab at the next layout; -1 none
@@ -1252,6 +1261,7 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
             opt_reserve_bottom(bottom);
             switch (k) {
             case TAB_SCREEN: tab_screen(scale); break;
+            case TAB_SCALING: tab_scaling(scale); break;
             case TAB_GAME: tab_game(scale); break;
             case TAB_SOUND: tab_sound(scale); break;
             case TAB_CONTROLS: tab_controls(scale); break;
