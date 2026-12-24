@@ -30,7 +30,8 @@ void opt_focus_first(void);
 // The row of key (or button id) takes the cursor, scrolled into view, when it is next drawn.
 void opt_focus_key(const char *key);
 // The next row is greyed out like one the environment fixes, with note under its label and in its description.
-void opt_disable_next(UiTextId note);
+// shows_off: a toggle then shows "off", for a setting that does nothing meanwhile; its saved value stays.
+void opt_disable_next(UiTextId note, bool shows_off = false);
 
 // Page text that is not a row: a group heading in the accent colour, a wrapped paragraph (warn: the warning colour).
 void opt_group(UiTextId title);

@@ -678,6 +678,8 @@ void vk_dump_request(void);
 void vk_dump_request_bc(void);   // TOTK_DUMP=bcview: a pass into a BC block view starts the dump
 void vk_dump_request_in(unsigned ahead);   // TOTK_DUMP=probe: the dump goes to the frame `ahead` frames from now
 VkFormat vk_vertex_format(int nvn_format, int *type);     // attribute format (supported fallback), GFX_TYPE_* in *type
+uint32_t vk_pipeline_input_components(const GfxShader *vs, uint32_t l);   // mask of the components the shader reads of the
+                                                          // attribute at Location l; replay thread
 PFN_vkCmdPushDescriptorSetKHR vk_pipeline_push_fn(void);  // after the first vk_pipeline_* call
 // Descriptor update templates (after the first vk_pipeline_* call): NULL when templates are off (TOTK_DESC_TEMPLATE=0,
 // a device below Vulkan 1.1) or, for the push variant, vkCmdPushDescriptorSetWithTemplateKHR is missing.

@@ -3,7 +3,8 @@
 // depth is taken back to clip space and through m, last frame's view-projection times the inverse of this frame's, to
 // where it was on screen a frame ago; the vector is that position minus this one, in render pixels, y down. The depth
 // goes out as it is, into an image of our own: the game draws over its buffer before the passes read it.
-// Camera motion only: what moves on its own gets the vector of a still surface at its depth.
+// Camera motion only: what moves on its own gets the vector of a still surface at its depth, until object_motion.vert
+// draws the meshes that moved over it.
 // Same conventions as dlss_mv.comp: OpenGL-style depth (clip z from -w to w), the host's negative viewport height puts
 // pixel row 0 at the top of clip space.
 layout(local_size_x = 8, local_size_y = 8) in;

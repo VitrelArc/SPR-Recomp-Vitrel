@@ -164,6 +164,10 @@
 # fsr3 and fsr4 (Splatoon Raiders only) let AMD's FSR make the frames instead. They need two files of AMD's in the folder
 # "fsr" next to the program (docs/dkb-framegen.md); without them, or where the GPU has no FSR 4, the next simpler one runs.
 # frame_gen = off
+# Object motion (Splatoon Raiders with frame_gen = fsr3 or fsr4 only): 1 (the default) tells FSR how characters, weapons and
+# other solid objects move, 0 only how the camera moves. Nothing of it runs without FSR. It makes the frames in between
+# more accurate and may increase frame times a little. Changes while the game runs take effect at once.
+# object_motion = 1
 # Picture shape when the window's shape differs from the game resolution's (a 16:9 picture in a 21:9 fullscreen
 # window): fit, the default, keeps the shape, with black bars at the sides or above and below, so a 16:9 game in a wider
 # window is no longer stretched as it used to be; stretch fills the window. Changes while the game runs take effect at

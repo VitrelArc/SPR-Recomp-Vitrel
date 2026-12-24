@@ -810,6 +810,9 @@ static void tab_screen(float scale) {
         if (rt_patch_set("raiderstick") >= 0) row_fps_limit();
         static const UiTextId fg[] = {UI_MENU_OFF, UI_MENU_FRAME_GEN_2X, UI_MENU_FRAME_GEN_FSR3, UI_MENU_FRAME_GEN_FSR4};
         opt_choice("TOTK_FRAME_GEN", UI_MENU_FRAME_GEN, fg, IM_ARRAYSIZE(fg), UI_MENU_FRAME_GEN_DESC);
+        // vk_object_motion.c: only FSR reads motion vectors, so it is off without FSR and comes on with it unless turned off
+        if (strncmp(cfg_value("TOTK_FRAME_GEN"), "fsr", 3)) opt_disable_next(UI_MENU_OBJECT_MOTION_DISABLED, true);
+        opt_toggle("TOTK_OBJECT_MOTION", UI_MENU_OBJECT_MOTION, UI_MENU_OBJECT_MOTION_DESC);
     }
     row_output_res();
     if (!rt_game_version && !raiders()) rows_dkb_wide();

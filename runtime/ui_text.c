@@ -286,6 +286,12 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_FRAME_GEN_2X] = "2x",
     [UI_MENU_FRAME_GEN_FSR3] = "FSR 3",
     [UI_MENU_FRAME_GEN_FSR4] = "FSR 4",
+    [UI_MENU_OBJECT_MOTION] = "Object motion",
+    [UI_MENU_OBJECT_MOTION_DESC] = "Tells FSR frame generation how characters, weapons and other objects move, not only the "
+                                   "camera. Makes the made-up frames more accurate, but may increase frame times a "
+                                   "little. Turns on by itself with FSR 3 or FSR 4, unless you turn it off here. Changes "
+                                   "apply immediately.",
+    [UI_MENU_OBJECT_MOTION_DISABLED] = "Needs Frame generation set to FSR 3 or FSR 4",
     [UI_MENU_GROUP_TESTING] = "Testing",
     [UI_MENU_TICK] = "Game speed correction",
     [UI_MENU_TICK_DESC] = "Automatic keeps the game at normal speed at any frame rate. The other modes are tests: Off is "
@@ -662,6 +668,12 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_FRAME_GEN_2X] = "2x",
     [UI_MENU_FRAME_GEN_FSR3] = "FSR 3",
     [UI_MENU_FRAME_GEN_FSR4] = "FSR 4",
+    [UI_MENU_OBJECT_MOTION] = "Движение объектов",
+    [UI_MENU_OBJECT_MOTION_DESC] = "Сообщает генерации кадров FSR, как движутся персонажи, оружие и другие объекты, а не "
+                                   "только камера. Созданные кадры становятся точнее, но время кадра может немного "
+                                   "вырасти. Включается само вместе с FSR 3 или FSR 4, если не выключить здесь. Изменения "
+                                   "применяются сразу.",
+    [UI_MENU_OBJECT_MOTION_DISABLED] = "Нужна «Генерация кадров» со значением FSR 3 или FSR 4",
     [UI_MENU_GROUP_TESTING] = "Тесты",
     [UI_MENU_TICK] = "Коррекция скорости игры",
     [UI_MENU_TICK_DESC] = "«Автоматически» сохраняет обычную скорость игры при любой частоте кадров. Остальные режимы — "
@@ -1021,6 +1033,11 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_FRAME_GEN_2X] = "2x",
     [UI_MENU_FRAME_GEN_FSR3] = "FSR 3",
     [UI_MENU_FRAME_GEN_FSR4] = "FSR 4",
+    [UI_MENU_OBJECT_MOTION] = "물체 움직임",
+    [UI_MENU_OBJECT_MOTION_DESC] = "카메라뿐 아니라 캐릭터, 무기 등 물체의 움직임도 FSR 프레임 생성에 전달합니다. 생성한 프레임이 더 "
+                                   "정확해지지만 프레임 시간이 약간 늘 수 있습니다. 여기서 끄지 않으면 FSR 3 또는 FSR 4와 함께 자동으로 켜집니다. "
+                                   "변경 사항은 즉시 적용됩니다.",
+    [UI_MENU_OBJECT_MOTION_DISABLED] = "프레임 생성이 FSR 3 또는 FSR 4여야 합니다",
     [UI_MENU_GROUP_TESTING] = "테스트",
     [UI_MENU_TICK] = "게임 속도 보정",
     [UI_MENU_TICK_DESC] = "자동은 어떤 프레임 레이트에서도 게임을 정상 속도로 유지합니다. 다른 모드는 테스트용입니다. 끄기는 "

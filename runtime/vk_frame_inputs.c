@@ -1,4 +1,4 @@
-// The inputs of the temporal passes (vk_frame_inputs.h): scene depth, camera motion vectors, the picture before the HUD
+// The inputs of the temporal passes (vk_frame_inputs.h): scene depth, motion vectors, the picture before the HUD
 // and the camera of each of the game's frames. Splatoon Raiders only.
 //
 // How a frame of Raiders ends (frame dumps, title screen, camp and raids):
@@ -12,7 +12,8 @@
 //   4. the HUD is drawn onto that image, without a depth buffer;
 //   5. it is drawn into the window texture, an sRGB target: the rgb10a2 values are linear.
 // So the depth and camera are noted at the 3D draws (vk_frame_inputs_draw), and when the pass after the tone map's begins
-// (vk_frame_inputs_pass) a compute pass copies the depth and makes the motion vectors. The picture is copied when a pass
+// (vk_frame_inputs_pass) a compute pass copies the depth and makes the camera's motion vectors, over which
+// vk_object_motion.c draws those of the meshes that moved (TOTK_OBJECT_MOTION). The picture is copied when a pass
 // without depth begins on it, or the window texture's pass when a frame has no HUD. All of it goes into the game's own
 // command buffer.
 #include "vk_frame_inputs.h"
@@ -26,6 +27,7 @@
 #include "host.h"
 #include "platform/platform.h"
 #include "vk_exec.h"
+#include "vk_object_motion.h"
 
 #define CAM_BLOCK 0x3040u
 #define CAM_ROWS 19
@@ -64,6 +66,7 @@ static struct {
     VkImage image;              // the picture; w x h
     uint32_t w, h;
 } pic;
+static int objects;                      // TOTK_OBJECT_MOTION, as of the frame being recorded
 static struct { uint64_t frame; uint32_t w, h; double vp[16]; float view[12]; } last;   // the last frame with motion vectors
 
 // The frame being recorded: its present raises the counter.
@@ -235,7 +238,7 @@ static void stats(int reset, int picture) {
     static float lw, lh;
     n++, resets += (uint64_t)reset, bare += !picture;
     if (n == 1 || n % 1800 == 0 || lw != scene.cam[72] || lh != scene.cam[73])
-        rt_log("inputs: %llu frames with depth and camera motion at %.0fx%.0f, %llu resets, %llu without a HUD-free picture",
+        rt_log("inputs: %llu frames with depth and motion at %.0fx%.0f, %llu resets, %llu without a HUD-free picture",
                (unsigned long long)n, scene.cam[72], scene.cam[73], (unsigned long long)resets, (unsigned long long)bare);
     lw = scene.cam[72], lh = scene.cam[73];
 }
@@ -250,11 +253,12 @@ static void record_motion(VkExec *ex, uint64_t frame) {
     vk_exec_barrier(ex);   // the depth buffer in GENERAL, its writes visible, and earlier reads of the slot's images done
     s->frame = frame, s->made = 0;
     const VkImageUsageFlags use = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    const VkImageUsageFlags muse = use | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;   // vk_object_motion.c draws into it
     if (s->w != w || s->h != h) {
         drop(&s->depth), drop(&s->motion);
         s->w = s->h = 0;
         if (!make(ex->cb, &s->depth, VK_FORMAT_R32_SFLOAT, VK_FORMAT_R32_SFLOAT, w, h, use) ||
-            !make(ex->cb, &s->motion, VK_FORMAT_R16G16_SFLOAT, VK_FORMAT_R16G16_SFLOAT, w, h, use)) {
+            !make(ex->cb, &s->motion, VK_FORMAT_R16G16_SFLOAT, VK_FORMAT_R16G16_SFLOAT, w, h, muse)) {
             static int said;
             if (!said++) rt_log("inputs: the %ux%u depth and motion images could not be made", w, h);
             return;
@@ -269,6 +273,8 @@ static void record_motion(VkExec *ex, uint64_t frame) {
             m[r * 4 + k] = 0;
             for (int i = 0; i < 4; i++) m[r * 4 + k] += last.vp[r * 4 + i] * ci[i * 4 + k];
         }
+    double was[16];
+    memcpy(was, last.vp, sizeof was);
     last.frame = frame, last.w = w, last.h = h;
     memcpy(last.vp, vp, sizeof vp);
     memcpy(last.view, scene.cam, sizeof last.view);
@@ -293,12 +299,15 @@ static void record_motion(VkExec *ex, uint64_t frame) {
     vkCmdPushConstants(ex->cb, M.pl, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pc, pc);
     vkCmdDispatch(ex->cb, (w + 7) / 8, (h + 7) / 8, 1);
     ex->recorded++;
+    if (objects)
+        vk_object_motion_record(ex, frame, &(VkObjectMotionPass){.motion = s->motion.view, .depth = zv, .nearest = M.samp, .w = w,
+                                .h = h, .near_z = scene.cam[56], .far_z = scene.cam[57], .vp = vp, .last_vp = was}, !reset);
     vk_exec_draw_new_cb();   // the game's next draws and dispatches bind their own state again
     ex->dirty = VK_EXEC_DIRTY_ALL;
 
     VkFrameInputs *in = &s->in;
     *in = (VkFrameInputs){.frame = frame, .depth = input(&s->depth, VK_FORMAT_R32_SFLOAT, use, w, h),
-                          .motion = input(&s->motion, VK_FORMAT_R16G16_SFLOAT, use, w, h),
+                          .motion = input(&s->motion, VK_FORMAT_R16G16_SFLOAT, muse, w, h),
                           .near_z = scene.cam[56], .far_z = scene.cam[57],
                           .fov_y = 2.0f * atanf(1.0f / scene.cam[33]), .reset = reset};
     double pos[3];
@@ -365,6 +374,18 @@ void vk_frame_inputs_draw(const VkExec *ex) {
     vk_texture_unlock();
 }
 
+void vk_frame_inputs_object(const VkExec *ex, const VkPipeState *s, const VkVertexSource *v) {
+    uint64_t frame = this_frame();
+    if (objects && scene.frame == frame && scene.z.image == ex->depth.image) vk_object_motion_draw(ex, frame, s, v);
+}
+
+// The setting, once per frame: a frame is noted whole or not at all. The matrices are read from the snapshot's CPU copy.
+static void set_objects(int on) {
+    if (objects == on) return;
+    objects = on;
+    vk_usnap_keep_cpu_copy(on);
+}
+
 void vk_frame_inputs_upscaled(const VkTexImage *out) {
     if ((pic.tone || pic.waits) && out->format == PICTURE) pic.image = out->image, pic.w = out->width, pic.h = out->height;
 }
@@ -377,6 +398,7 @@ void vk_frame_inputs_pass(VkExec *ex) {
             if (slot[i].taken) left = 1;
             else drop_slot(&slot[i]);
         plat_mutex_unlock(&lk);
+        set_objects(0);
         memset(&scene, 0, sizeof scene), memset(&pic, 0, sizeof pic), memset(&last, 0, sizeof last);
         if (!left) {
             __atomic_store_n(&vk_frame_inputs_on, 0, __ATOMIC_RELAXED);
@@ -386,6 +408,8 @@ void vk_frame_inputs_pass(VkExec *ex) {
     }
     const VkExecTarget *c = &ex->color[0];
     uint64_t frame = this_frame();
+    static uint64_t asked;
+    if (asked != frame) asked = frame, set_objects(cfg_bool("TOTK_OBJECT_MOTION"));
     int one = ex->pass_ncolor == 1 && c->image && c->img && c->img->image == c->image;
     int tone = one && c->format == PICTURE && ex->depth.image && scene.frame == frame && ex->depth.image == scene.z.image;
     vk_texture_lock();   // the noted images stay while their use is recorded; their destruction then waits for the submission
@@ -415,6 +439,7 @@ void vk_frame_inputs_image_gone(VkImage image) {
 void vk_frame_inputs_release(void) {
     VkCtx *c = vk_ctx();
     if (!c) return;
+    vk_object_motion_release();
     for (int i = 0; i < SLOTS; i++) {
         Img *all[] = {&slot[i].depth, &slot[i].motion, &slot[i].hudless};
         for (int k = 0; k < 3; k++) {

@@ -172,6 +172,23 @@ void vk_frame_inputs_draw(const VkExec *ex);
 void vk_frame_inputs_pass(VkExec *ex);
 void vk_frame_inputs_upscaled(const VkTexImage *out);
 void vk_frame_inputs_image_gone(VkImage image);
+// What an indexed draw reads its vertices from, for drawing its mesh a second time (vk_object_motion.c). The buffers are
+// good for the submission being recorded.
+typedef struct {
+    const VkBuffer *vb;                  // per stream, as bound: 16 of each
+    const VkDeviceSize *voff, *vsize;
+    VkBuffer ib;
+    VkDeviceSize ib_off;
+    VkIndexType ib_type;
+    uint64_t index_addr;                 // the index buffer's guest address
+    uint32_t count, instances;
+    int32_t base;
+} VkVertexSource;
+// An indexed draw was just recorded with a depth target; s: the state it was drawn with.
+void vk_frame_inputs_object(const VkExec *ex, const VkPipeState *s, const VkVertexSource *v);
+// CPU-written transient memory that lives until the submission being recorded completes: a uniform, storage, vertex,
+// index and transfer buffer. Returns where to write; *buf and *off (a multiple of 256) name it for the GPU.
+uint8_t *vk_exec_scratch(VkExec *ex, uint64_t size, VkBuffer *buf, VkDeviceSize *off);
 
 // TOTK_TRACE=gfx: replay counters of the current frame, logged and reset at each present (vk_exec_frame_log). The
 // struct is the back end's (gfx.h GfxExecFrame), since the flight recorder reads it through GfxBackend.exec_frame.

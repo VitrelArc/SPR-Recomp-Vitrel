@@ -4,7 +4,7 @@
 > The built-in 2x is inherited from DKB Recomp and measured on Bananza; also run on *Splatoon Raiders*, under FIFO and
 > with immediate presentation, on a 360 Hz display (AMD). FSR 3 and FSR 4 are for *Splatoon Raiders* only.
 
-Off by default. Code: `runtime/vk_framegen.c`, pacing arithmetic in `runtime/fg_pace.h`, shaders in `runtime/shaders/fg_*.comp`, AMD's FSR in `runtime/vk_ffx.c` with its inputs from `runtime/vk_frame_inputs.c`.
+Off by default. Code: `runtime/vk_framegen.c`, pacing arithmetic in `runtime/fg_pace.h`, shaders in `runtime/shaders/fg_*.comp`, AMD's FSR in `runtime/vk_ffx.c` with its inputs from `runtime/vk_frame_inputs.c` and `runtime/vk_object_motion.c`.
 
 ## What it does
 
@@ -22,7 +22,7 @@ In the menu under Screen, or `frame_gen = 2x`, `fsr3` or `fsr4` in `dkb.ini`, or
 
 ## FSR 3 and FSR 4
 
-AMD's code makes the frame in step 3 from the last two pictures, the scene's depth, the motion of the camera and the picture before the HUD was drawn, so the HUD stays still. Pacing and presenting are the same as with `2x`; AMD's swapchain is not used.
+AMD's code makes the frame in step 3 from the last two pictures, the scene's depth, the motion of the camera and of solid objects and the picture before the HUD was drawn, so the HUD stays still. Pacing and presenting are the same as with `2x`; AMD's swapchain is not used.
 
 **Files.** They are AMD's and not part of this project, and the program never downloads anything. Take these two from the `signedbin` folder of AMD's FSR SDK 2.4.0 and put them into a folder named `fsr` next to the program:
 
@@ -42,6 +42,8 @@ They need Microsoft's Visual C++ runtime. They are loaded by their full path onl
 - for one frame after AMD's history broke: a gap, a camera cut, another render size, a frame the built-in passes made. AMD's code sees that frame with its reset flag, and its picture is not shown.
 
 **The picture before the HUD** must have the size of the shown picture, since AMD's code compares the two pixel by pixel. If it has not, FSR goes without it and one log line gives both sizes; FSR 3 then drags the HUD along with the scene behind it, FSR 4 mostly does not. In play the sizes matched at every resolution tried (1080p, 1440p, 2160p and 21:9); they differ for a few frames while a scene loads, when the game itself draws a very small picture.
+
+**Object motion** (`object_motion`, under Frame generation in the menu: off without FSR, on by itself with FSR 3 or FSR 4 unless it was turned off there). The game has no motion vectors. Those of the camera follow from the scene's depth. For what moves by itself, the runtime notes the matrices of every solid mesh of the scene, finds the same mesh in the frame before, and draws the ones that moved once more, with both sets of matrices, into the motion image. Left with the camera's motion: effects, ink and splashes, meshes the game draws many times in one draw, objects that just appeared or were put somewhere else, and the small sway of plants and cloth. Every 1800 frames a log line `inputs: motion of objects` gives the counts and the time it takes the replay thread. With `0` none of this runs.
 
 **Memory.** By the driver's count, FSR 4 takes about 600 MB of graphics memory and FSR 3 about 1.7 GB, hardly less at smaller sizes: most of it is a fixed reserve of AMD's Vulkan code, which its own memory query leaves out and which cannot be configured. FSR 3 gives it back when it is turned off. FSR 4 keeps it until the game is closed: destroying its context corrupts the heap inside AMD's driver (4.0.2 with driver 26.11.2, see the top of `runtime/vk_ffx.c`). A context is kept for each of the first four picture sizes; further sizes use FSR 3.
 
@@ -91,7 +93,7 @@ With FSR one more line says how many of the made frames were AMD's, and why the 
 ## Known limits
 
 - The overlay is drawn last on every shown frame and is never interpolated. The game's own UI is part of the picture the built-in 2x makes its frame from; FSR gets the picture without it.
-- The motion FSR gets is the camera's. For what moves on its own (characters, shots) and for ink splashed on the screen it is wrong, and AMD's optical flow has to find the motion; the edges of such things can smear.
+- The motion FSR gets is that of the camera and of solid objects. For effects, shots without a mesh and ink splashed on the screen it is wrong, and AMD's optical flow has to find the motion; the edges of such things can smear.
 - Input latency is unchanged: the made frame is not newer than the real one.
 - Extra GPU cost: a blit, luma, block matching, median and synthesis pass per game frame.
 - Experimental: artifacts around fast or occluded motion are expected.

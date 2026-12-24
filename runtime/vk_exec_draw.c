@@ -3505,6 +3505,8 @@ static void note_work(const VkExec *ex, int kind, uint64_t work) {
     vk_sync_note(kind, a, b, work);
 }
 
+uint8_t *vk_exec_scratch(VkExec *ex, uint64_t size, VkBuffer *buf, VkDeviceSize *off) { return scratch(ex, size, buf, off); }
+
 static void bind_index(VkExec *ex, const void *data, uint64_t bytes, VkIndexType type) {
     VkBuffer b;
     VkDeviceSize o;
@@ -3637,6 +3639,10 @@ static void op_draw_idx(VkExec *ex, const p_draw_idx *d) {
     vkCmdDrawIndexed(ex->cb, (uint32_t)d->count, d->instances > 0 ? (uint32_t)d->instances : 1, 0, d->base_vertex,
                      (uint32_t)d->base_instance);
     ex->recorded++;
+    if (vk_frame_inputs_on && ex->depth.image && d->itype != NVN_INDEX_TYPE_UNSIGNED_BYTE)
+        vk_frame_inputs_object(ex, &B.st, &(VkVertexSource){B.vb, B.vo, B.vsz, sp.buffer, sp.offset,
+                               d->itype == NVN_INDEX_TYPE_UNSIGNED_SHORT ? VK_INDEX_TYPE_UINT16 : VK_INDEX_TYPE_UINT32, d->ibuf,
+                               (uint32_t)d->count, d->instances > 0 ? (uint32_t)d->instances : 1, d->base_vertex});
     note_work(ex, 0, (uint64_t)d->count * (uint64_t)(d->instances > 0 ? d->instances : 1));
 }
 
