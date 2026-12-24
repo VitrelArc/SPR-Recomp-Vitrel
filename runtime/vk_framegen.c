@@ -120,8 +120,8 @@ int vk_fg_paused(void) {
     return (int)__atomic_load_n(&paused_max_fps, __ATOMIC_RELAXED);
 }
 
-static void note_paused(uint64_t now, int fifo) {
-    __atomic_store_n(&paused_max_fps, (uint32_t)fg_pace_max_fps(fifo, gfx_window_refresh_hz()), __ATOMIC_RELAXED);
+static void note_paused(uint64_t now, int fifo, int tearing) {
+    __atomic_store_n(&paused_max_fps, (uint32_t)fg_pace_max_fps(fifo, tearing, gfx_window_refresh_hz()), __ATOMIC_RELAXED);
     __atomic_store_n(&last_paused_ns, now, __ATOMIC_RELEASE);
 }
 
@@ -456,7 +456,7 @@ static int record(VkImage src, VkFormat fmt, int w, int h, const int crop[4], ui
                    hz > 0 ? hz : 60.0, ok ? "made frames on" : "no made frames", FG_FIFO_ROOM * fps, fps);
         }
         S.fifo_ok = ok + 1;
-        if (!ok) skip = 2, S.interval = iv, note_paused(now, 1);
+        if (!ok) skip = 2, S.interval = iv, note_paused(now, 1, 0);
     } else if (strcmp(mode, "mailbox") && strcmp(mode, "immediate")) {
         skip = 1;
         if (!(S.said & SAY_MODE)) S.said |= SAY_MODE, rt_log("fg: present mode %s: no made frames", mode);
@@ -486,8 +486,9 @@ static int record(VkImage src, VkFormat fmt, int w, int h, const int crop[4], ui
     if (hitch) S.hitch++;
     if (!ensure_images(c, (uint32_t)cw, (uint32_t)ch)) return 0;
     int blend = S.have_prev && !hitch;   // ensure_images cleared have_prev on a new size
-    int over = blend && fg_pace_over_refresh(S.interval, gfx_window_refresh_hz());
-    if (over) blend = 0, S.over++, note_paused(now, 0);   // the display cannot show 2x
+    int tearing = !strcmp(mode, "immediate");
+    int over = blend && fg_pace_over_refresh(S.interval, gfx_window_refresh_hz(), tearing);
+    if (over) blend = 0, S.over++, note_paused(now, 0, tearing);   // the display has no use for 2x
     if (!blend && !hitch && !S.fresh && !S.have_prev) S.no_hist++;
     S.real++;
 
@@ -523,7 +524,7 @@ static int record(VkImage src, VkFormat fmt, int w, int h, const int crop[4], ui
     VkDescriptorImageInfo tex[3];
     tex[0] = (VkDescriptorImageInfo){S.nearest, S.hist[cur].view, G};
     pass(cb, &S.luma, tex, S.luma_img[cur].view, qw, qh, NULL, 0);
-    // no work for AMD's code while the display cannot show its frames
+    // no work for AMD's code while the display has no use for its frames
     S.by = want > 2 ? record_fsr(cb, have_in && !over ? &in : NULL, fsr, gap, hitch) : 0;
     if (S.by && blend) S.by_fsr++;
     else if (blend && want > 2) S.no_fsr += !fsr, S.no_in += fsr && !have_in, S.broke += fsr && have_in;

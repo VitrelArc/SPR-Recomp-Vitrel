@@ -159,8 +159,9 @@
 # Frame generation (experimental, Donkey Kong Bananza and Splatoon Raiders): off (the default), 2x, fsr3 or fsr4. At 2x a frame is made between each two of the game's, from their
 # motion, and shown first, then the game's own frame half a frame later, so a game at 30 fps is shown at 60. The menu
 # overlay is drawn on every shown frame and is never interpolated. No frame is made after a gap of over 100 ms, when the
-# picture's size changes, for the game's own HDR picture, when the display's refresh is below the doubled rate, or
-# with vk_present = fifo when it is below 2.1 times the game's rate. Changes while the game runs take effect at once.
+# picture's size changes, for the game's own HDR picture, when the display's refresh is below the doubled rate (with
+# vk_present = immediate: below the game's own rate), or with vk_present = fifo when it is below 2.1 times the game's
+# rate. Changes while the game runs take effect at once.
 # fsr3 and fsr4 (Splatoon Raiders only) let AMD's FSR make the frames instead. They need two files of AMD's in the folder
 # "fsr" next to the program (docs/dkb-framegen.md); without them, or where the GPU has no FSR 4, the next simpler one runs.
 # frame_gen = off

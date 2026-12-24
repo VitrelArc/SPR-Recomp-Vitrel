@@ -30,8 +30,9 @@ int main(void) {
     iv = 20 * MS;
     for (int i = 0; i < 200; i++) iv = fg_pace_interval(iv, i & 1 ? 28 * MS : 12 * MS);
     CHECK(iv > 12 * MS && iv < 28 * MS);
-    // one gap counts as at least 4 ms and at most 50 ms
-    CHECK(fg_pace_interval(0, 1 * MS) == 4 * MS);
+    // one gap counts as at least 1 ms and at most 50 ms
+    CHECK(fg_pace_interval(0, MS / 2) == 1 * MS);
+    CHECK(fg_pace_interval(0, 3 * MS) == 3 * MS);          // 333 fps is not taken for less
     CHECK(fg_pace_interval(0, 90 * MS) == 50 * MS);
     CHECK(fg_pace_interval(16 * MS, 90 * MS) == (16 * MS * 7 + 50 * MS) / 8);
     // a hitch is a gap over 100 ms, not one of exactly 100 ms
@@ -39,14 +40,23 @@ int main(void) {
     CHECK(fg_pace_hitch(100 * MS + 1));
     CHECK(!fg_pace_hitch(33 * MS));
     // over refresh: 2 / interval above the display's refresh by more than 5%
-    CHECK(!fg_pace_over_refresh(0, 60.0));                 // no interval yet
-    CHECK(fg_pace_over_refresh(16666667, 60.0));           // 60 fps on 60 Hz: 120 shown
-    CHECK(!fg_pace_over_refresh(33333333, 60.0));          // 30 fps on 60 Hz: exactly 60
-    CHECK(!fg_pace_over_refresh(31746032, 60.0));          // 63 shown: the 5% margin
-    CHECK(fg_pace_over_refresh(31000000, 60.0));           // 64.5 shown
-    CHECK(!fg_pace_over_refresh(16666667, 120.0));         // 60 fps on 120 Hz
-    CHECK(fg_pace_over_refresh(16666667, 0.0));            // unknown refresh counts as 60 Hz
-    CHECK(!fg_pace_over_refresh(33333333, 0.0));
+    CHECK(!fg_pace_over_refresh(0, 60.0, 0));  // no interval yet
+    CHECK(fg_pace_over_refresh(16666667, 60.0, 0));  // 60 fps on 60 Hz: 120 shown
+    CHECK(!fg_pace_over_refresh(33333333, 60.0, 0));  // 30 fps on 60 Hz: exactly 60
+    CHECK(!fg_pace_over_refresh(31746032, 60.0, 0));  // 63 shown: the 5% margin
+    CHECK(fg_pace_over_refresh(31000000, 60.0, 0));  // 64.5 shown
+    CHECK(!fg_pace_over_refresh(16666667, 120.0, 0));  // 60 fps on 120 Hz
+    CHECK(fg_pace_over_refresh(16666667, 0.0, 0));  // unknown refresh counts as 60 Hz
+    CHECK(!fg_pace_over_refresh(33333333, 0.0, 0));
+    // with tearing only the game's own rate counts, with the same margin
+    CHECK(!fg_pace_over_refresh(0, 60.0, 1));
+    CHECK(!fg_pace_over_refresh(16666667, 60.0, 1));       // 60 fps on 60 Hz: 120 shown, torn
+    CHECK(!fg_pace_over_refresh(4 * MS, 360.0, 1));        // 250 fps on 360 Hz: 500 shown
+    CHECK(fg_pace_over_refresh(4 * MS, 360.0, 0));         // ... not without tearing
+    CHECK(!fg_pace_over_refresh(2702703, 360.0, 1));       // 370 fps: the 5% margin
+    CHECK(fg_pace_over_refresh(2500000, 360.0, 1));        // 400 fps
+    CHECK(fg_pace_over_refresh(run(0, 900000, 50), 360.0, 1));   // a loading screen at 1100 fps
+    CHECK(fg_pace_over_refresh(16 * MS, 0.0, 1) == 0 && fg_pace_over_refresh(15 * MS, 0.0, 1));   // unknown: 60 Hz
     // vsync (FIFO): 2x when the refresh is at least 2.1 times the game's rate
     CHECK(fg_pace_fifo_ok(16666667, 360.0));               // 60 fps on 360 Hz (this project's display)
     CHECK(fg_pace_fifo_ok(16666667, 144.0));               // 60 fps on 144 Hz
@@ -59,17 +69,18 @@ int main(void) {
     CHECK(!fg_pace_fifo_ok(0, 120.0));
     CHECK(!fg_pace_fifo_ok(16666667, 0.0));                // unknown refresh counts as 60 Hz
     CHECK(fg_pace_fifo_ok(40 * MS, 0.0));                  // 25 fps fits 60 Hz
-    CHECK(fg_pace_fifo_ok(4 * MS, 525.0) && !fg_pace_fifo_ok(4 * MS, 524.0));   // 250 fps, the interval's floor
-    // the rate the overlay names: just below it a frame is made, just above it none (both rules, up to the 250 fps clamp)
-    for (int fifo = 0; fifo < 2; fifo++)
+    CHECK(fg_pace_fifo_ok(4 * MS, 525.0) && !fg_pace_fifo_ok(4 * MS, 524.0));   // 250 fps
+    // the rate the overlay names: just below it a frame is made, just above it none (vsync, mailbox, tearing)
+    for (int mode = 0; mode < 3; mode++)
         for (double hz = 60; hz <= 360; hz += 12) {
-            double max = fg_pace_max_fps(fifo, hz);
+            int fifo = mode == 1, tear = mode == 2;
+            double max = fg_pace_max_fps(fifo, tear, hz);
             int64_t slower = (int64_t)(1e9 / (max * 0.999)), faster = (int64_t)(1e9 / (max * 1.001));
-            CHECK(fifo ? fg_pace_fifo_ok(slower, hz) : !fg_pace_over_refresh(slower, hz));
-            CHECK(fifo ? !fg_pace_fifo_ok(faster, hz) : fg_pace_over_refresh(faster, hz));
+            CHECK(fifo ? fg_pace_fifo_ok(slower, hz) : !fg_pace_over_refresh(slower, hz, tear));
+            CHECK(fifo ? !fg_pace_fifo_ok(faster, hz) : fg_pace_over_refresh(faster, hz, tear));
         }
-    CHECK((int)fg_pace_max_fps(1, 360.0) == 171 && (int)fg_pace_max_fps(0, 360.0) == 189);
-    CHECK(fg_pace_max_fps(1, 0.0) == fg_pace_max_fps(1, 60.0));   // unknown refresh counts as 60 Hz
+    CHECK((int)fg_pace_max_fps(1, 0, 360.0) == 171 && (int)fg_pace_max_fps(0, 0, 360.0) == 189 && (int)fg_pace_max_fps(0, 1, 360.0) == 378);
+    CHECK(fg_pace_max_fps(1, 0, 0.0) == fg_pace_max_fps(1, 0, 60.0));   // unknown refresh counts as 60 Hz
     // spacing buckets: 0.1 ms wide around interval / 2, both sides, the last one taking the rest
     CHECK(fg_pace_dev_bucket(8333333, 16666667) == 0);
     CHECK(fg_pace_dev_bucket(8333333 + 150000, 16666667) == 1);

@@ -68,7 +68,7 @@ If set-up fails (missing push descriptors, format support, pipeline or image cre
 - No history: the first frame, after a hitch, a crop change, or after a skip for the reasons above.
 - Hitch: more than 100 ms since the previous game frame (loading, pause). The history starts again.
 - Crop change: the window texture crop size changed; images are rebuilt and the history starts again.
-- Over refresh: 2 / interval exceeds the monitor refresh by more than 5% (60 Hz is assumed if the refresh is unknown).
+- Over refresh: with `mailbox`, 2 / interval exceeds the monitor refresh by more than 5%. With `immediate`, where presents never wait, only when the game's own rate, 1 / interval, does: a 360 Hz monitor gets made frames up to 378 fps of the game. (60 Hz is assumed if the refresh is unknown.)
 
 A skipped frame is shown as the game's frame alone.
 
@@ -99,7 +99,7 @@ With FSR one more line says how many of the made frames were AMD's, and why the 
 - Experimental: artifacts around fast or occluded motion are expected.
 - Under FIFO it needs a display of at least 2.1 times the game's rate; a 60 Hz or 120 Hz display gets no made frames
   at a game rate of 60.
-- The performance overlay's frame rate counts game frames only; while frames are being made it adds the shown rate next to it, as the `fg:` line does. When the game runs too fast for 2x on the display, the full overlay says `Frame gen paused: above N fps` instead. N is the display's refresh divided by 2.1 under FIFO, and half the refresh plus 5% under mailbox and immediate (171 and 189 fps at 360 Hz).
+- The performance overlay's frame rate counts game frames only; while frames are being made it adds the shown rate next to it, as the `fg:` line does. When the game runs too fast for 2x on the display, the full overlay says `Frame gen paused: above N fps` instead. N is the display's refresh divided by 2.1 under FIFO, half the refresh plus 5% under mailbox, and the refresh plus 5% under immediate (171, 189 and 378 fps at 360 Hz).
 
 ## Attribution
 
