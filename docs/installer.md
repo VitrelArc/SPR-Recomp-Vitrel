@@ -59,7 +59,9 @@ program), or setup stops with `dkb.nup_zstd`.
    sources, else build it with `tools/build_xlate.py` and the .NET 10 SDK (`--dotnet` selects a portable SDK).
 4. **Lift.** `recomp/gen.py` lifts all three modules (`main`, `sdk`, `subsdk0`) and checks the selected ExeFS for the
    direct mouse camera. A unique match enables the camera. If the routines differ, Setup warns and builds with the
-   original camera controls. See [the mouse camera guide](raiders-mouse.md).
+   original camera controls. See [the mouse camera guide](raiders-mouse.md). The game speed correction and the frame
+   limit need update 65536 (`recomp/raiders_timing.py`). Any other version is built without them, Setup warns, and the
+   frame limit is greyed out in the menu.
 5. **Compile.** `tools/build_game.py --version raiders --full-build` links `spr-recomp.exe` against `<dest>/romfs` and writes `romfs-index.bin` (`tools/romfs_index.py`).
 6. **Shaders.** `tools/shader_census.py --out <work> --seed <dest>/seed-nvn2.bin` lists the NVN 2 stages, then
    `spr-recomp.exe --translate-shaders` fills the shader cache and `--warm-shaders` builds the driver's pipeline

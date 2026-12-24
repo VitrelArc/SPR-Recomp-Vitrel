@@ -7,6 +7,7 @@ gui.py draws; everything it decides lives here so tests/installer_gui_test.py ru
     Model        folds the CLI's JSON events (events.py) into step states, progress, space, errors and the result
     Process      runs `python -m installer ...`, cancels it with Ctrl+Break and feeds lines to a queue
 """
+import hashlib
 import json
 import os
 import queue
@@ -16,6 +17,7 @@ import sys
 import threading
 import time
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 
 from . import ini
@@ -23,6 +25,7 @@ from . import state as statefile
 from .events import render
 
 TEXT = Path(__file__).resolve().parent / 'text'
+RECORDS = Path(__file__).resolve().parent.parent / 'tools' / 'data'
 STEP_ORDER = ('check', 'extract', 'lift', 'compile', 'prepare', 'cleanup')
 DKB_STEP_ORDER = ('check', 'dkb_data', 'dkb_translator', 'lift', 'compile', 'dkb_shaders', 'dkb_verify', 'cleanup')
 # The profiles that install from a .nup or ExeFS and RomFS folders, with the step list above (installer/bananza.py,
@@ -37,6 +40,25 @@ DEFAULT_GAME_LANGUAGE = 'en-US'   # the game language the form proposes first
 
 def load_texts():
     return json.loads((TEXT / 'en.json').read_text(encoding='utf-8'))
+
+
+@lru_cache(maxsize=16)
+def raiders_code_version(path, size, mtime_ns):
+    """The title version of a Raiders ExeFS main (tools/data/expected-raiders*.json), -1 for one no record names. The
+    size and time are the cache key: the form asks again on every keystroke, and main is 40 MB."""
+    digest = hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    for record in RECORDS.glob('expected-raiders*.json'):
+        known = json.loads(record.read_text(encoding='utf-8'))
+        if known['exefs_sha256']['main'] == digest:
+            return known['title_version']
+    return -1
+
+
+def raiders_data_version(romfs):
+    """The title version a loose Raiders RomFS names in RSDB/*.Product.<version>.*: 0 for 100, 65536 for 110, -1 for
+    another one, None when the folder has no such file."""
+    names = {p.name.split('.Product.')[1].split('.')[0] for p in (romfs / 'RSDB').glob('*.Product.*')}
+    return {'100': 0, '110': 65536}.get(max(names), -1) if names else None
 
 
 class Catalog:
@@ -170,6 +192,32 @@ class Form:
                 if value and not Path(value).is_file():
                     found.append(f'ui.missing_{name}')
         return found
+
+    def found_version(self):
+        """(text id, is a warning) of the Raiders version in the chosen folders, or in the install folder while both
+        fields are empty; None when there is nothing to tell. The two fields take one version of the game, and nothing
+        else in the window shows that the base game was chosen where the update was meant. Never raises."""
+        if self.game != 'raiders' or self.nup.strip():
+            return None
+        exefs, romfs = self.exefs.strip(), self.romfs.strip()
+        if not exefs and not romfs and self.update_mode():
+            exefs, romfs = (str(Path(self.dest.strip()) / name) for name in ('exefs', 'romfs'))
+        code = data = None
+        try:
+            if exefs and (Path(exefs) / 'main').is_file():
+                main = Path(exefs) / 'main'
+                code = raiders_code_version(str(main), main.stat().st_size, main.stat().st_mtime_ns)
+            if romfs:
+                data = raiders_data_version(Path(romfs))
+        except (OSError, ValueError, KeyError):
+            return None
+        if code is None and data is None:
+            return None
+        if code is not None and data is not None and code != data:
+            return 'dkb.ui.found_mixed', True
+        version = data if code is None else code
+        return {65536: ('dkb.ui.found_update', False), 0: ('dkb.ui.found_base', True)}.get(
+            version, ('dkb.ui.found_other', True))
 
     def command(self, python, root=None, temp=None, verify=False, tools=None):
         cmd = [str(python), '-m', 'installer']

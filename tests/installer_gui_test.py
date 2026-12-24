@@ -10,6 +10,7 @@ the 17 GB RomFS; it is skipped when the hash differs from the expected one in al
 disk is intact (an unbuffered read of install-test's romfs.bin gives the expected hash), so such a skip is the machine,
 not the installer. It is also skipped when build/install-test is absent.
 """
+import hashlib
 import io
 import json
 import os
@@ -23,9 +24,11 @@ import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+from installer import guilogic  # noqa: E402
 from installer import layout as layouts  # noqa: E402
 from installer import state as statefile  # noqa: E402
 from installer.events import Reporter  # noqa: E402
@@ -221,6 +224,38 @@ class FormTest(unittest.TestCase):
         statefile.save(self._mkdir(out), statefile.empty('r0'))
         self.assertEqual(Form(dest=str(out), base=str(self.dir / 'no.nsp')).problems(), ['ui.missing_base'])
 
+    def raiders(self, name, code, data):
+        """A folder pair whose main has the text code and whose RomFS names the version data."""
+        (self._mkdir(self.dir / name / 'exefs') / 'main').write_text(code)
+        (self._mkdir(self.dir / name / 'romfs' / 'RSDB') / f'ActorInfo.Product.{data}.rstbl.byml.zs').write_bytes(b'')
+        return dict(exefs=str(self.dir / name / 'exefs'), romfs=str(self.dir / name / 'romfs'))
+
+    def test_the_form_names_the_raiders_version(self):
+        records = self._mkdir(self.dir / 'records')
+        for name, version in (('expected-raiders.json', 65536), ('expected-raiders-base.json', 0)):
+            digest = hashlib.sha256(str(version).encode()).hexdigest()
+            (records / name).write_text(json.dumps({'title_version': version, 'exefs_sha256': {'main': digest}}))
+        update, base = self.raiders('update', '65536', '110'), self.raiders('base', '0', '100')
+        other = self.raiders('other', 'x', '120')
+        out = self.dir / 'installed'
+        with patch.object(guilogic, 'RECORDS', records):
+            def found(**fields):
+                return Form(game='raiders', **fields).found_version()
+            self.assertIsNone(found())
+            self.assertIsNone(found(exefs=str(self.dir / 'nothing'), romfs=str(self.dir / 'nothing')))
+            self.assertEqual(found(**update), ('dkb.ui.found_update', False))
+            self.assertEqual(found(**base), ('dkb.ui.found_base', True))
+            self.assertEqual(found(exefs=base['exefs']), ('dkb.ui.found_base', True))
+            self.assertEqual(found(romfs=base['romfs']), ('dkb.ui.found_base', True))
+            self.assertEqual(found(**other), ('dkb.ui.found_other', True))
+            self.assertEqual(found(exefs=update['exefs'], romfs=base['romfs']), ('dkb.ui.found_mixed', True))
+            self.assertIsNone(found(nup='x.nup', **base))
+            self.assertIsNone(Form(game='bananza', **base).found_version())
+            self.raiders('installed', '0', '100')   # an install made from the base game says so before an update
+            statefile.save(out, statefile.empty('r0'), 'spr-install.json')
+            self.assertEqual(found(dest=str(out)), ('dkb.ui.found_base', True))
+            self.assertEqual(found(dest=str(out), **update), ('dkb.ui.found_update', False))
+
     def test_broken_state_is_a_new_install(self):
         out = self._mkdir(self.dir / 'out')
         (out / statefile.NAME).write_text('{nope', encoding='utf-8')
@@ -243,6 +278,8 @@ class CatalogTest(unittest.TestCase):
         ids += [f'step.{s}' for s in ('check', 'extract', 'lift', 'compile', 'prepare', 'cleanup')]
         ids += ['ui.state_' + n for n in ('started', 'done', 'skipped', 'pending', 'running', 'failed')]
         self.assertEqual([i for i in ids if not cat.has(i)], [])
+        for i in ('exefs', 'romfs', 'found_update', 'found_base', 'found_other', 'found_mixed'):
+            self.assertTrue(cat.has('spr.ui.' + i), i)
 
     def test_codes_become_names(self):
         cat = Catalog()

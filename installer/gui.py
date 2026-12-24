@@ -228,7 +228,8 @@ class App:
         self.body.pack(fill='both', expand=True)
         self.frames = {'form': self.build_form(), 'run': self.build_run(), 'finish': self.build_finish()}
         self.vars['lang'].set(self.lang_label(self.lang_code))
-        self.vars['dest'].trace_add('write', lambda *_: self.refresh_form())
+        for name in ('dest', 'nup', 'exefs', 'romfs'):
+            self.vars[name].trace_add('write', lambda *_: self.refresh_form())
         self.show('form')
         if check_updates:
             self.update_label = ttk.Label(self.body, style='Warn.TLabel', cursor='hand2')
@@ -345,6 +346,8 @@ class App:
         self.label(grid, 'ui.dest').grid(row=i + 1, column=0, sticky='w', pady=4)
         ttk.Entry(grid, textvariable=self.vars['dest']).grid(row=i + 1, column=1, sticky='ew', pady=4)
         self.button(grid, 'ui.browse', self.pick_dest).grid(row=i + 1, column=2, padx=(8, 0))
+        self.found_label = ttk.Label(f, wraplength=620, justify='left')   # the game version in the chosen folders
+        self.found_label.pack(anchor='w', pady=(8, 0))
         self.update_hint = ttk.Label(f, wraplength=620, justify='left')
         self.update_hint.pack(anchor='w', pady=(8, 0))
         self.form_error = ttk.Label(f, style='Err.TLabel', wraplength=620, justify='left')
@@ -421,6 +424,9 @@ class App:
                 self.vars['lang'].set(self.lang_label(recorded))
         else:
             self.update_hint.configure(text='')
+        found = form.found_version()
+        self.found_label.configure(text=self.cat(found[0]) if found else '',
+                                   style='Warn.TLabel' if found and found[1] else 'TLabel')
         self.fit()
 
     def pick_file(self, name, pick_id):

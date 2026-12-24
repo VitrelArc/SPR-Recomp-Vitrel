@@ -91,18 +91,17 @@ class DirectMouseLift(unittest.TestCase):
                                   layout=SimpleNamespace(python=sys.executable, recomp=ROOT / 'recomp'),
                                   options=SimpleNamespace(jobs=2))
             header = ctx.temp / 'gen' / 'patches.h'
-            for available in (True, False):
-                with self.subTest(available=available):
+            mouse, tick = '#define RT_RAIDERS_PITCH_MAP 0x7002466510ull\n', 'X(1, raiderstick, "TOTK_RAIDERS_TICK", 0)\n'
+            for response, warnings in ((mouse + tick, []), (tick, ['warn.spr_direct_mouse_unavailable']),
+                                       (mouse, ['warn.spr_frame_limit_unavailable']),
+                                       ('', ['warn.spr_direct_mouse_unavailable', 'warn.spr_frame_limit_unavailable'])):
+                with self.subTest(warnings=warnings):
                     ctx.reporter.reset_mock()
-                    response = '#define RT_RAIDERS_PITCH_MAP 0x7002466510ull\n' if available else ''
                     with patch.object(R, 'plain_outputs'), patch.object(
                             R, 'run_tool', side_effect=lambda *args: header.write_text(response)) as run_tool:
                         R.Lift().run(ctx)
                     self.assertIn('--raiders-mouse', run_tool.call_args.args[2])
-                    if available:
-                        ctx.reporter.warning.assert_not_called()
-                    else:
-                        ctx.reporter.warning.assert_called_once_with('warn.spr_direct_mouse_unavailable')
+                    self.assertEqual([c.args[0] for c in ctx.reporter.warning.call_args_list], warnings)
 
 
 if __name__ == '__main__':
