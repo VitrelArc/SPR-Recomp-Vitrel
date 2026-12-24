@@ -725,6 +725,7 @@ VkImageView vk_exec_target_view(const VkTexImage *img, VkFormat format, VkImageV
 void vk_exec_image_gone(VkImage image) {
     vk_exec_bc_gone(image);
     vk_dlss_image_gone(image);
+    vk_frame_inputs_image_gone(image);
     if (!views_by_image.klen) return;
     for (ViewNode *n = nvn_hm_del(&views_by_image, &image), *next; n; n = next) {
         next = n->next;
@@ -3454,6 +3455,7 @@ static int prepare_draw_impl(VkExec *ex, int prim, int32_t count, int restart) {
         B.st = s, B.st_valid = 1;
     }
     if (ex->depth.image && vk_dlss_wanted()) vk_dlss_scene_draw(ex);   // before the jitter in record_fixed
+    if (vk_frame_inputs_on && ex->depth.image) vk_frame_inputs_draw(ex);
     record_fixed(ex);
     repeat_stats(ex, info);
     DP_MARK(DP_STATE);
@@ -3807,6 +3809,7 @@ static int raiders_upscale(VkExec *ex) {
         tv = get_view(ex, t, &vd, hvd, 2, 1);
         if (tv) vk_texture_storage_bound_locked(t);
         sw = s->width, sh = s->height, tw = t->width, th = t->height;
+        if (vk_frame_inputs_on) vk_frame_inputs_upscaled(t);
     }
     vk_texture_unlock();
     if (!sv || !tv) {

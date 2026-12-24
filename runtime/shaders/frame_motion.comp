@@ -1,0 +1,32 @@
+#version 450
+// The depth and camera motion of a frame for the temporal passes (runtime/vk_frame_inputs.c). Every pixel of the scene
+// depth is taken back to clip space and through m, last frame's view-projection times the inverse of this frame's, to
+// where it was on screen a frame ago; the vector is that position minus this one, in render pixels, y down. The depth
+// goes out as it is, into an image of our own: the game draws over its buffer before the passes read it.
+// Camera motion only: what moves on its own gets the vector of a still surface at its depth.
+// Same conventions as dlss_mv.comp: OpenGL-style depth (clip z from -w to w), the host's negative viewport height puts
+// pixel row 0 at the top of clip space.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(binding = 0) uniform sampler2D depth;
+layout(binding = 1) uniform writeonly image2D motion;   // R16G16_SFLOAT
+layout(binding = 2) uniform writeonly image2D copy;     // R32_SFLOAT
+layout(push_constant) uniform P {
+    mat4 m;     // this frame's clip space -> last frame's
+    vec4 dim;   // width, height, jitter x, jitter y (pixels, the viewport offset of this frame's scene draws)
+} pc;
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p, ivec2(pc.dim.xy)))) return;
+    float d = texelFetch(depth, p, 0).r;
+    vec2 cur = vec2(p) + 0.5 - pc.dim.zw;
+    vec4 ndc = vec4(cur.x / pc.dim.x * 2.0 - 1.0, 1.0 - cur.y / pc.dim.y * 2.0, d * 2.0 - 1.0, 1.0);
+    vec4 prev = pc.m * ndc;
+    vec2 v = vec2(0.0);
+    if (prev.w > 1e-6) {
+        vec2 n = prev.xy / prev.w;
+        v = vec2((n.x + 1.0) * 0.5 * pc.dim.x, (1.0 - n.y) * 0.5 * pc.dim.y) - cur;
+    }
+    imageStore(motion, p, vec4(v, 0.0, 0.0));
+    imageStore(copy, p, vec4(d));
+}

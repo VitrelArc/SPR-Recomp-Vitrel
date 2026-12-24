@@ -163,6 +163,16 @@ void vk_dlss_scene_draw(const VkExec *ex);
 void vk_dlss_jitter(VkImage depth, float j[2]);
 void vk_dlss_image_gone(VkImage image);
 
+// The inputs of the temporal passes (vk_frame_inputs.c), called only while vk_frame_inputs_on is set.
+// vk_frame_inputs_draw: a draw about to be recorded with a depth target, from which the scene's depth and camera are
+// noted. vk_frame_inputs_pass: a pass is about to begin, its targets resolved, none open. vk_frame_inputs_upscaled: the
+// game's upscaler was recorded into out. vk_frame_inputs_image_gone: image is being destroyed.
+extern int vk_frame_inputs_on;
+void vk_frame_inputs_draw(const VkExec *ex);
+void vk_frame_inputs_pass(VkExec *ex);
+void vk_frame_inputs_upscaled(const VkTexImage *out);
+void vk_frame_inputs_image_gone(VkImage image);
+
 // TOTK_TRACE=gfx: replay counters of the current frame, logged and reset at each present (vk_exec_frame_log). The
 // struct is the back end's (gfx.h GfxExecFrame), since the flight recorder reads it through GfxBackend.exec_frame.
 typedef GfxExecFrame VkExecFrame;
