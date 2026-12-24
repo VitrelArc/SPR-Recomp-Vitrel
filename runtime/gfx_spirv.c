@@ -14,6 +14,7 @@
 #include "host.h"
 #include "platform/platform.h"
 #include "spirv_demote.h"
+#include "spirv_float_controls.h"
 #include "spirv_hdr_shoulder.h"
 #include "spirv_nan_guard.h"
 #include "spirv_rewrite.h"
@@ -165,6 +166,32 @@ static uint32_t *nan_guard(const GfxShader *src, const uint32_t *w, uint64_t wor
     return o;
 }
 
+// TOTK_SIGNED_ZERO (spirv_float_controls.c): the driver has to keep the sign of zero, infinities and NaN, as Maxwell
+// does. auto (default): fragment stages on AMD's own drivers, whose compiler otherwise turns a 1 / +0 of Raiders' sea
+// into -infinity (white streaks along the horizon). Only fragment outputs have the NaN guard above, and no other stage
+// is known to need the mode. fragment: the same on any driver that supports it; 1: every stage there; 0: off.
+static uint32_t *signed_zero(const GfxShader *src, const uint32_t *w, uint64_t words, uint64_t *out_n) {
+    static int mode_set = -1;   // 0 off, 1 every stage, 2 fragment stages; read and written atomically
+    static volatile int32_t logged;
+    int mode = __atomic_load_n(&mode_set, __ATOMIC_RELAXED);
+    if (mode < 0) {   // every racing thread computes the same value; only the first logs it
+        const char *e = cfg_get("TOTK_SIGNED_ZERO");
+        if (!e || !*e) e = "auto";
+        int named = !strcmp(e, "0") ? 0 : !strcmp(e, "1") ? 1 : !strcmp(e, "fragment") ? 2 : -1;
+        int m = named >= 0 ? named : vk_caps.amd_prop ? 2 : 0;
+        if (!vk_caps.signed_zero) m = 0;
+        if (!plat_xchg32(&logged, 1)) {
+            if (named < 0 && strcmp(e, "auto")) rt_log("vk: TOTK_SIGNED_ZERO=%s ignored, using auto (use auto, fragment, 1 or 0)", e);
+            rt_log("vk: signed zeros, infinities and NaN kept in shaders: %s (shaderSignedZeroInfNanPreserveFloat32 %d, "
+                   "TOTK_SIGNED_ZERO)", m == 2 ? "fragment stages" : m ? "every stage" : "off", vk_caps.signed_zero);
+        }
+        __atomic_store_n(&mode_set, m, __ATOMIC_RELAXED);
+        mode = m;
+    }
+    if (!mode || (mode == 2 && (!src || gfx_shader_stage(src) != GFX_STAGE_FS))) return NULL;
+    return spirv_signed_zero(w, words, out_n);
+}
+
 uint32_t *gfx_spirv_final(const GfxShader *src, const uint32_t *w, uint64_t words, int geometry_chain,
                           uint32_t clip_cull_limit, uint64_t *out_words) {
     uint64_t fixed_n = 0;
@@ -270,13 +297,17 @@ uint32_t *gfx_spirv_final(const GfxShader *src, const uint32_t *w, uint64_t word
     if (hs) w = hs, words = hs_n;
     uint32_t *nan = nan_guard(src, w, words, &words);
     if (nan) w = nan;
+    uint64_t sz_n = 0;
+    uint32_t *sz = signed_zero(src, w, words, &sz_n);
+    if (sz) w = sz, words = sz_n;
     spv_dump(w, words, src);
     uint64_t ov_n = 0;
     uint32_t *ov = spv_override(w, words, &ov_n);
     if (ov) w = ov, words = ov_n;
     // w is the last copy made, or still the caller's module: that copy is the result, the earlier ones go
-    uint32_t *last = ov ? ov : nan ? nan : hs ? hs : fmz ? fmz : suv ? suv : fixed;
+    uint32_t *last = ov ? ov : sz ? sz : nan ? nan : hs ? hs : fmz ? fmz : suv ? suv : fixed;
     if (ov != last) free(ov);
+    if (sz != last) free(sz);
     if (nan != last) free(nan);
     if (hs != last) free(hs);
     if (fmz != last) free(fmz);

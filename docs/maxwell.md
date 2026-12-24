@@ -89,6 +89,7 @@ Source shorthands:
 | 3.7 | **Integer division** does not exist (compiled to `XMAD`/`IMAD` sequences); MUFU.RCP(0) = +Inf, LG2(0) = -Inf. | Same IEEE edge cases through `1/x`, `Log2`. | Low risk. | — |
 | 3.8 | **FP64** in some TotK cutscene shaders. | No FP64 on some hosts. | yuzu FP64 → FP32 (YZ-2306, PR 10693); ours: `softfloat64` job flag (`tools/xlate/Program.cs` `QueryHostSupportsShaderFloat64`). | — |
 | 3.9 | **Integer vertex inputs read as raw bits** (bone indices `R8UI`). | Float-declared inputs convert integers. | NXN Mario: stretched characters; re-translated with `uint` inputs. Ours: attribute types passed to `QueryGraphicsState` (`Program.cs`). | NXN |
+| 3.10 | **Signed zeros, infinities and NaN** follow IEEE 754: `1 / +0` is +infinity, and an exact sum of opposites is +0. | Without the `SignedZeroInfNanPreserve` execution mode a driver may ignore the sign of zero and assume no infinity or NaN; AMD's Windows compiler does. | Ours: on AMD's own drivers `runtime/spirv_float_controls.c` adds the mode for 32-bit floats to fragment modules (`gfx_spirv.c` `gfx_spirv_final`); `TOTK_SIGNED_ZERO` overrides. Raiders' sea divides by a distance term that reaches exactly 0 to switch its sun glitter off; with -0 the glitter was at full strength on the far sea, white streaks along the horizon. | <https://github.com/KhronosGroup/SPIRV-Registry/blob/main/extensions/KHR/SPV_KHR_float_controls.asciidoc> |
 
 ## 4. Memory model
 

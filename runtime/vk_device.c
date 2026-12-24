@@ -413,6 +413,12 @@ static int create_device(void) {
     else if (!h->textureCompressionBC) miss = "textureCompressionBC";
     if (miss) { rt_log("vk: required feature missing on %s: %s", g_vk.props.deviceName, miss); free(c); return 0; }
     vk_caps.demote = c->f13.shaderDemoteToHelperInvocation;   // enabled with the rest of the queried chain (gfx_spirv.c)
+    {   // a property, not a feature: modules may use the execution mode wherever it is reported (gfx_spirv.c)
+        VkPhysicalDeviceFloatControlsProperties fc = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FLOAT_CONTROLS_PROPERTIES};
+        VkPhysicalDeviceProperties2 fp = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &fc};
+        vkGetPhysicalDeviceProperties2(g_vk.phys, &fp);
+        vk_caps.signed_zero = fc.shaderSignedZeroInfNanPreserveFloat32 != 0;
+    }
     if (!h->geometryShader)   // vk_pipeline.c skips the pipelines that need it (P.f_geometry)
         rt_log("vk: %s has no geometry stage (portability subset): draws that need one are skipped", g_vk.props.deviceName);
     if (!c->fault.deviceFault) g_vk.has_device_fault = 0;   // vkGetDeviceFaultInfoEXT needs the feature, not just the extension

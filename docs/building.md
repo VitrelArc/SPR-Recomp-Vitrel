@@ -129,6 +129,7 @@ change passes these, all run with `.venv`:
 | `tests\fg_pace_test.py --cc <clang>` | the pacing arithmetic of the frame generation (`runtime/fg_pace.h`) on a synthetic clock: the interval average, its clamps, the hitch rule, even spacing | no |
 | `tests\aoc_romfs_test.py --cc <clang>` | the add-on content reader on synthetic TOTKRFS1 packs: bad and unsorted indexes, EOF reads, handle table, unmount and remount, `ListAddOnContent` paging | no |
 | `tests\shared_map_test.py --cc <clang>` | the address space bookkeeping (`runtime/memory.c`) with `MapSharedMemory`: `QueryMemory` around the range, refused overlaps, 200,000 random thread stacks | no |
+| `tests\signed_zero_spirv_test.py --cc <clang> --spirv-val <spirv-val> --out <dir>` | the shader rewrite that keeps signed zeros (`runtime/spirv_float_controls.c`) on small modules, and which stages get it for each `TOTK_SIGNED_ZERO`, driver and capability | no |
 | `tests\lowend_bench_test.py` | `tools\lowend_bench.py` `parse_log` on a synthetic perf log (the tool itself runs `dkb.exe` pinned to N cores and prints a before/after table) | no |
 | `tests\jumptables_check.py` | `recomp/jumptables.py` against a Unicorn oracle; must report 0 disagreements, on 1.4.3 too | yes |
 
