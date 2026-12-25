@@ -45,14 +45,24 @@ A build from the base game (1.0.0) has no frame rate limit, no game speed correc
 already have one, run the setup again with the same install folder and the update's two folders. Your save and settings
 stay.
 
-**Newest changes** (by commit title)
+**Newest changes** (by commit title), made for handhelds such as the Steam Deck
+
+| Commit | What it does | Where | Check |
+| --- | --- | --- | --- |
+| *Copy only the painted parts of the mission ink map* | In raids every ink splat copied the whole ink map (6400x6400), although it paints about 1% of it. Now only the painted parts are copied. This is on everywhere. `TOTK_FEEDBACK_SNAP_AREA=0` is the old way. | `runtime/snap_area.h`, `vk_texture.c`, `vk_exec_draw.c` | `tests/snap_area_test.py` |
+| *Overlap game steps with the graphics work below 60 fps, as a setting for handhelds* | Below 60 fps the game waited for the graphics chip before it went on. With `logic_overlap = 1` it goes on meanwhile. On by itself on the Steam Deck. It only works on Linux. | `runtime/nvn_api_core.c`, `raiders_tick.c`, `vk_memory.c`, `wb_merge.h` | `tests/wb_merge_test.py`, `raiders_tick_test.py` |
+| *Make the lookups of a draw cheaper on the replaying thread* | A little less processor work for everything that is drawn. This is on everywhere. | `runtime/vk_texture.c`, `vk_exec_draw.c`, `vk_memory.c` | a raid run with `TOTK_RESOLVE_CHECK=1`, which compares every kept answer |
+| *Make the graphics commands on a thread of their own on the Steam Deck, as a setting* | `vk_recorder = 1` gives the graphics driver's work to a second thread. Upstream has it and turns it off on AMD, because it crashed at launch on an RX 9070 XT. It is now on by itself on the Steam Deck only, and has a row in the menu on AMD cards. | `runtime/vk_rec.c`, `cfg.c` | camp and raid runs on a Steam Deck OLED |
+| *Keep the processor clock high on handhelds, as a setting that is off by default* | `clock_hold = 1` gives a few more frames in calm places and costs a lot more battery. Linux only. | `runtime/platform/linux.c` | the same |
+
+**Setup and game version** (the update before)
 
 | Commit | What it does | Where | Check |
 | --- | --- | --- | --- |
 | *Say in the Raiders setup which game version to choose and which one was found* | The setup window did not say that its two folders must come from the update, so it was easy to build from the base game by mistake. The fields now say it, and the window shows the version it found as soon as you choose a folder. It warns about the base game, an unknown version, and two folders that do not belong together. | `installer/gui.py`, `guilogic.py`, `raiders.py` | `tests/installer_gui_test.py`, `installer_raiders_test.py` |
 | *Keep the Raiders frame rate limit in the menu when the game version has none* | In a build from another game version the frame rate limit was missing from F1 > Screen without a word. It is now greyed out and says which update it needs. | `runtime/ui/menu.cpp` | an install of 1.0.0, then its update to 65536 |
 
-**Frame generation and raid speed** (the update before)
+**Frame generation and raid speed** (before that)
 
 | Commit | What it does | Where | Check |
 | --- | --- | --- | --- |
@@ -99,6 +109,8 @@ game's own vertex layout in the frame dump, and a corrected note about the overl
 - **Frame generation with normal vsync, so it works on AMD.** It used to make no frames without mailbox present mode,
   which AMD's driver does not have. Under FIFO it works when the display's refresh is at least 2.1 times the game's frame
   rate: 126 Hz for 60 fps, 252 Hz for 120 fps.
+- **Settings for handhelds** (F1 > Advanced > Scheduling): `logic_overlap` and `vk_recorder`, both on by themselves on a
+  Steam Deck, and `clock_hold`, off everywhere. Each row only shows where it can work.
 - **The performance overlay shows both rates** with frame generation on, e.g. `120 fps · 240 shown`, and now reports
   the active Raiders frame limit instead of a hardcoded 60.
 - **Hardened command lifetime, clocks, and catch-up sync.** NVN command recordings stay pinned through replay; the world
@@ -108,8 +120,9 @@ game's own vertex layout in the frame dump, and a corrected note about the overl
 
 **Tested** on update 65536, on the hardware listed at the top: one 18-minute session at native 1440p
 (`raiders_res = 1440p`, `raiders_3d = full`, `smaa = high`) with `frame_gen = fsr4`, object motion on, `fps_limit =
-unlimited` and `vk_present = immediate` on a 360 Hz display. It ran on the code just before the two newest changes, which
-do not touch how the game is drawn or timed.
+unlimited` and `vk_present = immediate` on a 360 Hz display. It ran on the code before the newest changes for handhelds.
+Those have only been through scripted runs so far, on this PC and on a Steam Deck OLED: the raid fight on the PC is as fast
+as before or slightly faster, the picture looked the same, and no flashes were found.
 
 | Measured | Result |
 | --- | --- |
@@ -124,9 +137,21 @@ The figures come from the game's own log, in steps of 5 seconds. A 32-minute ses
 the same changes and some debugging tools that are not published here, gave nearly the same: 157 fps median, 314 shown, and
 a clean exit.
 
+**Steam Deck**, real frame rate without frame generation. Measured on one Steam Deck OLED at its normal 15 W, on
+1280x800, with scripted runs and no frame rate limit:
+
+| Place | Before the newest changes | Now | With `clock_hold = 1` |
+| --- | --- | --- | --- |
+| Base camp, standing still | about 23 fps | 33 to 35 fps | about 38 fps, for 13.5 W instead of 7 to 8 W |
+| Fight on Floor 3 of a raid | about 9 to 10 fps | about 32 fps | no gain |
+
+A fight is never the same twice, and single runs were between 26 and 33 fps. The built-in 2x frame generation about doubles
+what is shown. With it, a limit of 40 fps and watch recording on, the same fight ran at 26 to 32 real fps. A real 26-minute
+session was only played before these changes (26 fps median), so how it holds up in normal play is not known yet.
+
 **About these numbers**
 
-Most of this performance comes from the PC it was measured on (Ryzen 9 9950X3D, RX 9070 XT, 32 GB DDR5), which is much
+Most of the PC performance comes from the machine it was measured on (Ryzen 9 9950X3D, RX 9070 XT, 32 GB DDR5), which is much
 faster than most. Treat the frame rates as fairly arbitrary for any other PC: they show how this build ran on that one
 machine, not what to expect on yours. Slower hardware will get lower numbers.
 
@@ -147,6 +172,9 @@ Known issues:
   memory until the game is closed. FSR 3 uses about 1.7 GB while it is on. Both are Windows only and were only tested on an
   RX 9070 XT.
 - The raid, sea and crash fixes were only compared before and after on one AMD card (RX 9070 XT) and on Windows.
+- Steam Deck: only tested on one Steam Deck OLED, with one camp and one raid, almost only in scripted runs. It is still
+  well below 60 fps and mostly below the 40 fps limit it starts with. The built-in 2x is the only frame generation there.
+- `vk_recorder = 1` on a PC with an AMD card is untested here. It is the setting that once crashed at launch.
 - Game versions other than update 65536 have no frame rate limit and no game speed correction. For a `.nup` file, the setup
   names the version only after Start, and installing from one was not tested with the newest changes.
 - Audio crackling/static has been heard in earlier long uncapped sessions with the tick on.
