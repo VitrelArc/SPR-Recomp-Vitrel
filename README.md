@@ -45,48 +45,58 @@ A build from the base game (1.0.0) has no frame rate limit, no game speed correc
 already have one, run the setup again with the same install folder and the update's two folders. Your save and settings
 stay.
 
-**Newest changes** (by commit title), made for handhelds such as the Steam Deck
+**Newest changes** (by commit title)
 
-| Commit | What it does | Where | Check |
-| --- | --- | --- | --- |
-| *Copy only the painted parts of the mission ink map* | In raids every ink splat copied the whole ink map (6400x6400), although it paints about 1% of it. Now only the painted parts are copied. This is on everywhere. `TOTK_FEEDBACK_SNAP_AREA=0` is the old way. | `runtime/snap_area.h`, `vk_texture.c`, `vk_exec_draw.c` | `tests/snap_area_test.py` |
-| *Overlap game steps with the graphics work below 60 fps, as a setting for handhelds* | Below 60 fps the game waited for the graphics chip before it went on. With `logic_overlap = 1` it goes on meanwhile. On by itself on the Steam Deck. It only works on Linux. | `runtime/nvn_api_core.c`, `raiders_tick.c`, `vk_memory.c`, `wb_merge.h` | `tests/wb_merge_test.py`, `raiders_tick_test.py` |
-| *Make the lookups of a draw cheaper on the replaying thread* | A little less processor work for everything that is drawn. This is on everywhere. | `runtime/vk_texture.c`, `vk_exec_draw.c`, `vk_memory.c` | a raid run with `TOTK_RESOLVE_CHECK=1`, which compares every kept answer |
-| *Make the graphics commands on a thread of their own on the Steam Deck, as a setting* | `vk_recorder = 1` gives the graphics driver's work to a second thread. Upstream has it and turns it off on AMD, because it crashed at launch on an RX 9070 XT. It is now on by itself on the Steam Deck only, and has a row in the menu on AMD cards. | `runtime/vk_rec.c`, `cfg.c` | camp and raid runs on a Steam Deck OLED |
-| *Keep the processor clock high on handhelds, as a setting that is off by default* | `clock_hold = 1` gives a few more frames in calm places and costs a lot more battery. Linux only. | `runtime/platform/linux.c` | the same |
+| Commit | What it does | Check |
+| --- | --- | --- |
+| *HDR for Splatoon Raiders: the game's own HDR picture, switchable while playing* | HDR used to stretch the finished SDR picture, which looked flat and gave clouds hard edges. Now the game draws its own HDR picture, as on the console, with frame generation on it. The start screen is no longer green with HDR on. | camp and raid runs, `tests/ffx_framegen_test.py` |
+| *Add a Mods/Cheats tab to the menu, with an ink color of your own as the first entry* | Play with any ink color you like, chosen on a color wheel. Off by default. | camp and raid runs in SDR and HDR |
+| *The in-game menu no longer ends the game when a key follows the controller's X button* | Pressing X on the controller in the open F1 menu and then a key, for example Alt+Tab, could end the game. | a small program of its own |
 
-**Setup and game version** (the update before)
+<details>
+<summary><b>Earlier changes</b> (click to open)</summary>
 
-| Commit | What it does | Where | Check |
-| --- | --- | --- | --- |
-| *Say in the Raiders setup which game version to choose and which one was found* | The setup window did not say that its two folders must come from the update, so it was easy to build from the base game by mistake. The fields now say it, and the window shows the version it found as soon as you choose a folder. It warns about the base game, an unknown version, and two folders that do not belong together. | `installer/gui.py`, `guilogic.py`, `raiders.py` | `tests/installer_gui_test.py`, `installer_raiders_test.py` |
-| *Keep the Raiders frame rate limit in the menu when the game version has none* | In a build from another game version the frame rate limit was missing from F1 > Screen without a word. It is now greyed out and says which update it needs. | `runtime/ui/menu.cpp` | an install of 1.0.0, then its update to 65536 |
+For handhelds such as the Steam Deck:
 
-**Frame generation and raid speed** (before that)
+| Commit | What it does |
+| --- | --- |
+| *Copy only the painted parts of the mission ink map* | In raids every ink splat copied the whole ink map. Now only the painted 1% of it is copied. `TOTK_FEEDBACK_SNAP_AREA=0` is the old way. |
+| *Overlap game steps with the graphics work below 60 fps, as a setting for handhelds* | `logic_overlap = 1`: the game no longer waits for the graphics chip below 60 fps. Linux only. |
+| *Make the lookups of a draw cheaper on the replaying thread* | A little less processor work for everything that is drawn. |
+| *Make the graphics commands on a thread of their own on the Steam Deck, as a setting* | `vk_recorder = 1`: a second thread for the graphics driver's work. |
+| *Keep the processor clock high on handhelds, as a setting that is off by default* | `clock_hold = 1`: a few more frames in calm places for a lot more battery. Linux only. |
 
-| Commit | What it does | Where | Check |
-| --- | --- | --- | --- |
-| *Let AMD's FSR 3 and FSR 4 make the generated frames, as two more choices of frame generation* (with the two commits before it) | Frame generation can use AMD's FSR 3 or FSR 4 besides the built-in 2x. The game's own HUD stays sharp in the made frames. You supply two files of AMD's, see below. | `runtime/vk_ffx.c`, `vk_frame_inputs.c`, `vk_framegen.c` | `tests/ffx_framegen_test.py` |
-| *Give FSR frame generation the motion of single objects, with a setting* (with the commit before it) | Tells FSR how characters, weapons and other solid things move, not only the camera. Without it they could show double in the made frames. | `runtime/vk_object_motion.c` | `tests/object_motion_test.py` |
-| *Keep making frames above half the refresh rate when presents do not wait* | With `vk_present = immediate`, frame generation switched itself off above 189 fps at 360 Hz, and on and off around it. It now goes on up to 378 fps of the game. | `runtime/fg_pace.h` | `tests/fg_pace_test.py` |
-| *Give frame generation and upscaling a tab of their own in the menu* | F1 > Frame gen & upscaling, right after Screen. | `runtime/ui/menu.cpp` | screenshots in three languages |
-| *Read a submission's occlusion counts with one driver call instead of two per report* and *Quadruple the occlusion query ring: a busy raid filled it* | Busy raid floors were slow because the game counts the pixels of every ink splat, thousands of times a frame, and each count was a driver call of its own. A scripted Floor 3 fight went from about 76 to 99 fps (frame generation off). Some ink was also left out of the counts when their buffer was full, so it is four times larger. | `runtime/vk_exec_xfer.c` | `tests/occlusion_count_test.py` |
-| *Say in the full overlay when frame generation is on but paused* | The full performance overlay looked as if frame generation was off whenever the game ran too fast for it. It now says "Frame gen paused: above N fps". | `runtime/vk_framegen.c`, `ui/menu.cpp` | `tests/fg_pace_test.py` |
+Setup and game version:
 
-One more small commit names the callbacks that cost time in the performance trace.
+| Commit | What it does |
+| --- | --- |
+| *Say in the Raiders setup which game version to choose and which one was found* | The setup window says that its folders must come from the update, and warns about the base game. |
+| *Keep the Raiders frame rate limit in the menu when the game version has none* | The row is greyed out and names the update it needs, instead of missing. |
 
-**Earlier fixes**
+Frame generation and raid speed:
 
-| Commit | What it fixes | Where | Check |
-| --- | --- | --- | --- |
-| *Keep signed zeros in fragment shaders on AMD's own drivers* | White streaks on the distant sea on AMD. The game fades the sun glitter out by dividing by zero, and AMD's driver could lose the sign of that zero, which drew the glitter at full strength along the horizon. The sparkle on the near water stays. `TOTK_SIGNED_ZERO=0` is the old way. | `runtime/spirv_float_controls.c`, `gfx_spirv.c` | `tests/signed_zero_spirv_test.py` |
-| *Do not copy the raid fog's mesh before every draw on AMD* | Floor 3 of Chowda Buried Ruins started at 25-28 fps on AMD. The mesh of the ground fog was copied for every draw. About 40 to 81 fps in the same fight (frame generation off), same picture. `TOTK_VERTEX_NARROW=0` is the old way. | `runtime/vk_pipeline.c`, `spirv_rewrite.c`, `vk_exec_draw.c` | `tests/vertex_narrow_test.py` |
-| *Batch deferred uniform buffer writes at existing pass breaks* | Thousands of small uniform copies a frame go out as one. **This is haoccy0u's work**, [upstream pull request 81](https://github.com/Elie-0066/SPR-Recomp-Project/pull/81), unchanged. `TOTK_UB_BATCH=0` is the old way. | `runtime/vk_ub_batch.h`, `vk_exec_draw.c` | `tests/vk_ub_batch_test.py` |
-| *Take no GPU counter query on a Raiders step whose commands are dropped* | Below 60 fps with game speed correction on, squid form stayed slow on ink or fast off it. | `runtime/raiders_tick.c`, `recomp/raiders_timing.py` | `tests/raiders_tick_test.py` |
-| *Keep the address range of MapSharedMemory taken* | A rare random crash (about 1 run in 80). A thread stack could land on the controller and touch input memory and take it away when the thread ended. Not specific to this fork's changes. | `runtime/memory.c`, `svc.c` | `tests/shared_map_test.py` |
+| Commit | What it does |
+| --- | --- |
+| *Let AMD's FSR 3 and FSR 4 make the generated frames, as two more choices of frame generation* (with the two commits before it) | FSR 3 and FSR 4 frame generation, with the game's HUD kept sharp. |
+| *Give FSR frame generation the motion of single objects, with a setting* (with the commit before it) | FSR also follows characters, weapons and other solid things, which could show double in the made frames. |
+| *Keep making frames above half the refresh rate when presents do not wait* | With `vk_present = immediate`, frame generation no longer pauses above 189 fps at 360 Hz, but above 378. |
+| *Give frame generation and upscaling a tab of their own in the menu* | F1 > Frame gen & upscaling. |
+| *Read a submission's occlusion counts with one driver call instead of two per report* and *Quadruple the occlusion query ring: a busy raid filled it* | Busy raid floors are faster (about 76 to 99 fps in a scripted Floor 3 fight), and no ink is left out of the counts. |
+| *Say in the full overlay when frame generation is on but paused* | "Frame gen paused: above N fps". |
 
-The other four commits of that round are small: a test for the game speed correction, `TOTK_UB_BATCH` as a known setting, the
-game's own vertex layout in the frame dump, and a corrected note about the overlay.
+Fixes:
+
+| Commit | What it does |
+| --- | --- |
+| *Keep signed zeros in fragment shaders on AMD's own drivers* | No more white streaks on the distant sea on AMD. `TOTK_SIGNED_ZERO=0` is the old way. |
+| *Do not copy the raid fog's mesh before every draw on AMD* | Floor 3 of Chowda Buried Ruins went from about 40 to 81 fps in the same fight on AMD. `TOTK_VERTEX_NARROW=0` is the old way. |
+| *Batch deferred uniform buffer writes at existing pass breaks* | Thousands of small copies a frame go out as one. **This is haoccy0u's work**, [upstream pull request 81](https://github.com/Elie-0066/SPR-Recomp-Project/pull/81), unchanged. `TOTK_UB_BATCH=0` is the old way. |
+| *Take no GPU counter query on a Raiders step whose commands are dropped* | Squid form below 60 fps no longer stays slow on ink or fast off it. |
+| *Keep the address range of MapSharedMemory taken* | A rare random crash (about 1 run in 80), not specific to this fork. |
+
+The remaining small commits add tests, names in the performance trace and corrected notes.
+
+</details>
 
 **What this fork adds**
 
@@ -109,6 +119,13 @@ game's own vertex layout in the frame dump, and a corrected note about the overl
 - **Frame generation with normal vsync, so it works on AMD.** It used to make no frames without mailbox present mode,
   which AMD's driver does not have. Under FIFO it works when the display's refresh is at least 2.1 times the game's frame
   rate: 126 Hz for 60 fps, 252 Hz for 120 fps.
+- **The game's own HDR picture** (`hdr = 1`, off by default, live in F1 > Screen; needs HDR on in Windows). Brightness follows
+  your display and the SDR brightness set in Windows until you set `hdr_peak_nits`, `hdr_game_nits` and `hdr_ui_nits`
+  yourself. Frame generation and the color settings work with it. `hdr_native = 0` is the old way.
+- **An ink color of your own** (F1 > Mods/Cheats, live, off by default: `ink_override = 1` and `ink_color = RRGGBB`). It
+  changes your ink, tank, hair, weapon and HUD, not the enemies' ink and not your save. `ink_accents_match` keeps the hue of
+  glows and of the bow's dots, which the game shifts. `ink_floor_match` keeps ink on the ground close to the color you chose,
+  where the game makes darker colors almost black in the sun. Needs a build from update 65536.
 - **Settings for handhelds** (F1 > Advanced > Scheduling): `logic_overlap` and `vk_recorder`, both on by themselves on a
   Steam Deck, and `clock_hold`, off everywhere. Each row only shows where it can work.
 - **The performance overlay shows both rates** with frame generation on, e.g. `120 fps · 240 shown`, and now reports
@@ -120,9 +137,12 @@ game's own vertex layout in the frame dump, and a corrected note about the overl
 
 **Tested** on update 65536, on the hardware listed at the top: one 18-minute session at native 1440p
 (`raiders_res = 1440p`, `raiders_3d = full`, `smaa = high`) with `frame_gen = fsr4`, object motion on, `fps_limit =
-unlimited` and `vk_present = immediate` on a 360 Hz display. It ran on the code before the newest changes for handhelds.
-Those have only been through scripted runs so far, on this PC and on a Steam Deck OLED: the raid fight on the PC is as fast
-as before or slightly faster, the picture looked the same, and no flashes were found.
+unlimited` and `vk_present = immediate` on a 360 Hz display. It ran on the code before the changes for handhelds and the
+newest ones.
+
+HDR, the ink color and the changes for handhelds were played on this PC for about 19 minutes in two later sessions, both with a
+clean exit, on a development build with some debugging tools that are not published here. `ink_floor_match` and the final
+presets came after that and have only been through scripted runs.
 
 | Measured | Result |
 | --- | --- |
@@ -140,14 +160,15 @@ a clean exit.
 **Steam Deck**, real frame rate without frame generation. Measured on one Steam Deck OLED at its normal 15 W, on
 1280x800, with scripted runs and no frame rate limit:
 
-| Place | Before the newest changes | Now | With `clock_hold = 1` |
+| Place | Before the changes for handhelds | Now | With `clock_hold = 1` |
 | --- | --- | --- | --- |
 | Base camp, standing still | about 23 fps | 33 to 35 fps | about 38 fps, for 13.5 W instead of 7 to 8 W |
 | Fight on Floor 3 of a raid | about 9 to 10 fps | about 32 fps | no gain |
 
 A fight is never the same twice, and single runs were between 26 and 33 fps. The built-in 2x frame generation about doubles
-what is shown. With it, a limit of 40 fps and watch recording on, the same fight ran at 26 to 32 real fps. A real 26-minute
-session was only played before these changes (26 fps median), so how it holds up in normal play is not known yet.
+what is shown. With it, a limit of 40 fps and watch recording on, the same fight ran at 26 to 32 real fps. In a real
+26-minute session before these changes the median was 26 fps. The newer version has been played there too and runs better,
+but normal play was not measured again yet.
 
 **About these numbers**
 
@@ -166,6 +187,12 @@ Known issues:
 - Object motion can cause one short stutter (35 to 50 ms) the first time a new kind of mesh comes into view.
 - With no frame rate limit, frame generation pauses whenever the game runs too fast for it, and goes on again below that:
   above about 171 fps at 360 Hz with vsync, and above 378 with `vk_present = immediate`, where the picture can tear.
+- HDR was only checked with one HDR10 monitor on an RX 9070 XT, on Windows. FSR 1 upscaling and SMAA are off in it. The first
+  switch to it after a start can show two frames without the 3D scene. With FSR 4, each switch between SDR and HDR can keep
+  another 600 MB of graphics memory until the game is closed.
+- Own ink color: the game's own artwork, such as the weapon pictures on the gear screen, keeps its colors. The glow in the
+  bow's ring can have another tone than the ink. With `ink_floor_match`, ink in darker raids is still a little brighter than the
+  color you chose. Above about 90% brightness ink on the ground glares.
 - FSR: effects, ink shots and splashes, water and swaying plants have no motion of their own to give, so they can smear or
   show double in the made frames.
 - FSR 4 takes 10 to 14 seconds to set up the first time (the built-in 2x runs meanwhile) and keeps about 600 MB of graphics
@@ -176,7 +203,7 @@ Known issues:
   well below 60 fps and mostly below the 40 fps limit it starts with. The built-in 2x is the only frame generation there.
 - `vk_recorder = 1` on a PC with an AMD card is untested here. It is the setting that once crashed at launch.
 - Game versions other than update 65536 have no frame rate limit and no game speed correction. For a `.nup` file, the setup
-  names the version only after Start, and installing from one was not tested with the newest changes.
+  names the version only after Start, and installing from one was not tested with the latest setup.
 - Audio crackling/static has been heard in earlier long uncapped sessions with the tick on.
 - Forced 2-step test mode (`raiders_tick = 2`) skips the early present wait because it hung at boot (`procFrame 17`,
   cause open); automatic catch-up and other modes are unaffected.
