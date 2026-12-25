@@ -88,6 +88,12 @@ enum { PLAT_PRIO_IDLE = -15, PLAT_PRIO_LOWEST = -2, PLAT_PRIO_BELOW_NORMAL = -1,
 void plat_thread_priority(int prio);
 void plat_thread_set_priority(PlatThread *t, int prio);
 int plat_thread_priority_get(void);       // the calling thread's level
+// Keeps the clock of the processor the calling thread runs on from dropping while that thread sleeps for a moment (on 1,
+// off 0). Call it at every piece of the thread's work: the hold follows the thread to another processor and ends a
+// quarter of a second after the last call. Linux only: a thread of the idle class, which runs only when nothing else
+// wants the processor, spins there. It costs power. plat_clock_hold_can: whether this system has it.
+void plat_clock_hold(int on);
+int plat_clock_hold_can(void);
 void plat_yield(void);                    // gives the rest of the time slice to another ready thread
 static inline void plat_pause(void) {     // spin-wait hint
 #if defined(__x86_64__) || defined(_M_X64)

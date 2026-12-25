@@ -262,6 +262,9 @@ void plat_thread_priority(int prio) { SetThreadPriority(GetCurrentThread(), prio
 void plat_thread_set_priority(PlatThread *t, int prio) { SetThreadPriority(t->h, prio); }
 int plat_thread_priority_get(void) { return GetThreadPriority(GetCurrentThread()); }
 
+int plat_clock_hold_can(void) { return 0; }
+void plat_clock_hold(int on) { (void)on; }
+
 void plat_yield(void) { SwitchToThread(); }
 
 // ---- time

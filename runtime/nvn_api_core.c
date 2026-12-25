@@ -623,6 +623,21 @@ NVN_API(nvnQueueFinish) {
 #define LOD_RING 64
 static uint64_t lod_entered, lod_issued, lod_fence[LOD_RING];
 
+// TOTK_CLOCK_HOLD (handhelds): the processor's clock stays up on the core that replays, which is busy only half the time.
+static void clock_hold(void) {
+    static unsigned seen;
+    static int on;
+    unsigned v = cfg_version() + 1;
+    if (__atomic_load_n(&seen, __ATOMIC_ACQUIRE) != v) {
+        int now = cfg_bool("TOTK_CLOCK_HOLD") != 0;
+        if (__atomic_exchange_n(&on, now, __ATOMIC_RELAXED) != now)
+            rt_log("cpu: the clock of the replaying core is %s (TOTK_CLOCK_HOLD=%d)", now ? "held up" : "left alone", now);
+        __atomic_store_n(&seen, v, __ATOMIC_RELEASE);
+        if (!now) plat_clock_hold(0);
+    }
+    if (__atomic_load_n(&on, __ATOMIC_RELAXED)) plat_clock_hold(1);
+}
+
 // void nvnQueueSubmitCommands(NVNqueue *q, int n, const NVNcommandHandle *handles): replayed on this thread with its
 // core given up (section 2.2), or queued for the replay thread (TOTK_REPLAY_ASYNC, vk_backend.c); the newest fence
 // value is what QueueFenceSync records. With the queue the fence covers replay and GPU, so the LOD guard below waits
@@ -643,6 +658,7 @@ NVN_API(nvnQueueSubmitCommands) {
     uint64_t local[32], *hs = n <= 32 ? local : malloc(sizeof *hs * (size_t)n);
     if (!hs) rt_fatal("nvn: out of memory (submit of %d handles)", n);
     if (async) plat_mutex_lock(&submit_lock);
+    else if (plat_clock_hold_can()) clock_hold();
     nvn_submit_prepare(h, hs, n);
     const GfxBackend *backend = gfx_backend();
     uint64_t f = async ? backend->submit_async(hs, n, submitted) : backend->submit(hs, n, submitted);

@@ -310,6 +310,10 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_VK_RECORDER_DESC] = "For handhelds such as the Steam Deck: a second thread makes the graphics driver calls, which "
                                  "raises the frame rate when the processor is the limit. On a PC with an AMD card some "
                                  "drivers crashed with it. On by default on the Steam Deck.",
+    [UI_MENU_CLOCK_HOLD] = "Keep the processor clock high",
+    [UI_MENU_CLOCK_HOLD_DESC] = "For handhelds such as the Steam Deck: a few more frames per second in calm places, where the "
+                                "processor would lower its clock to save power. Uses clearly more battery and makes the "
+                                "device warmer. No gain in busy fights.",
     [UI_MENU_TICK_SLOW] = "Test delay each frame",
     [UI_MENU_TICK_SLOW_DESC] = "Test only: waits this long before every frame's game steps, to imitate a slow PC (17 ms "
                                "gives about 30 FPS). 0 turns it off.",
@@ -703,6 +707,10 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_VK_RECORDER_DESC] = "Для портативных устройств вроде Steam Deck: вызовы графического драйвера делает второй поток, "
                                  "и частота кадров растёт, когда её ограничивает процессор. На ПК с картой AMD некоторые "
                                  "драйверы с этим вылетали. На Steam Deck включено по умолчанию.",
+    [UI_MENU_CLOCK_HOLD] = "Держать высокую частоту процессора",
+    [UI_MENU_CLOCK_HOLD_DESC] = "Для портативных устройств вроде Steam Deck: на несколько кадров/с больше в спокойных местах, где "
+                                "процессор снижал бы частоту ради экономии. Заметно сильнее расходует батарею и греет "
+                                "устройство. В напряжённых боях пользы нет.",
     [UI_MENU_TICK_SLOW] = "Тестовая задержка кадра",
     [UI_MENU_TICK_SLOW_DESC] = "Только для тестов: ждёт столько перед шагами игры в каждом кадре, изображая медленный "
                                "ПК (17 мс дают около 30 FPS). 0 выключает.",
@@ -1078,6 +1086,10 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_VK_RECORDER_DESC] = "Steam Deck 같은 휴대용 기기용: 두 번째 스레드가 그래픽 드라이버 호출을 맡아, 프로세서가 한계일 때 "
                                  "프레임 속도가 올라갑니다. AMD 카드가 있는 PC에서는 일부 드라이버에서 충돌이 있었습니다. "
                                  "Steam Deck에서는 기본으로 켜집니다.",
+    [UI_MENU_CLOCK_HOLD] = "프로세서 클럭 높게 유지",
+    [UI_MENU_CLOCK_HOLD_DESC] = "Steam Deck 같은 휴대용 기기용: 프로세서가 절전을 위해 클럭을 낮추는 한산한 곳에서 프레임이 조금 "
+                                "올라갑니다. 배터리를 눈에 띄게 더 쓰고 기기가 더 따뜻해집니다. 격렬한 전투에서는 이득이 "
+                                "없습니다.",
     [UI_MENU_TICK_SLOW] = "테스트 프레임 지연",
     [UI_MENU_TICK_SLOW_DESC] = "테스트 전용: 매 프레임의 게임 단계 전에 이만큼 기다려 느린 PC를 흉내 냅니다(17ms는 약 "
                                "30 FPS). 0은 끕니다.",

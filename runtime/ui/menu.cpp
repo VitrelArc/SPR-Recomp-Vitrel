@@ -1031,6 +1031,7 @@ static void tab_advanced(float scale) {
     if (raiders() && raiders_tick_active() && gfx_shadow_storage())
         opt_toggle("TOTK_LOGIC_OVERLAP", UI_MENU_LOGIC_OVERLAP, UI_MENU_LOGIC_OVERLAP_DESC);
     if (rec_off_by_default()) opt_toggle("TOTK_VK_RECORDER", UI_MENU_VK_RECORDER, UI_MENU_VK_RECORDER_DESC);
+    if (plat_clock_hold_can()) opt_toggle("TOTK_CLOCK_HOLD", UI_MENU_CLOCK_HOLD, UI_MENU_CLOCK_HOLD_DESC);
     opt_toggle("TOTK_TIMER_1MS", UI_MENU_TIMER_1MS, UI_MENU_TIMER_1MS_DESC);
 
     opt_group(UI_MENU_GROUP_SHADERS);
