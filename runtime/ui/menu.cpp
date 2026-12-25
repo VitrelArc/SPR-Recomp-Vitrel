@@ -51,6 +51,7 @@ double frame_step_limit_hz(void);
 int frame_step_realtime(void);
 int raiders_tick_active(void);
 int gfx_shadow_storage(void);
+int rec_off_by_default(void);
 int rt_patch_set(const char *name);
 extern const int rt_game_version;
 extern const char rt_game_target[];   // build target: dkb100, dkb458752 or a TotK one
@@ -1029,6 +1030,7 @@ static void tab_advanced(float scale) {
     opt_toggle("TOTK_REPLAY_ASYNC", UI_MENU_REPLAY_ASYNC, UI_MENU_REPLAY_ASYNC_DESC);
     if (raiders() && raiders_tick_active() && gfx_shadow_storage())
         opt_toggle("TOTK_LOGIC_OVERLAP", UI_MENU_LOGIC_OVERLAP, UI_MENU_LOGIC_OVERLAP_DESC);
+    if (rec_off_by_default()) opt_toggle("TOTK_VK_RECORDER", UI_MENU_VK_RECORDER, UI_MENU_VK_RECORDER_DESC);
     opt_toggle("TOTK_TIMER_1MS", UI_MENU_TIMER_1MS, UI_MENU_TIMER_1MS_DESC);
 
     opt_group(UI_MENU_GROUP_SHADERS);

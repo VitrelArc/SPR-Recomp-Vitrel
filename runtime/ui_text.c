@@ -306,6 +306,10 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_LOGIC_OVERLAP_DESC] = "For handhelds such as the Steam Deck: below 60 fps the game goes on while the graphics chip still "
                                    "draws, which raises the frame rate. On a PC with its own graphics card it gains nothing. "
                                    "On by default on the Steam Deck.",
+    [UI_MENU_VK_RECORDER] = "Graphics commands on their own thread",
+    [UI_MENU_VK_RECORDER_DESC] = "For handhelds such as the Steam Deck: a second thread makes the graphics driver calls, which "
+                                 "raises the frame rate when the processor is the limit. On a PC with an AMD card some "
+                                 "drivers crashed with it. On by default on the Steam Deck.",
     [UI_MENU_TICK_SLOW] = "Test delay each frame",
     [UI_MENU_TICK_SLOW_DESC] = "Test only: waits this long before every frame's game steps, to imitate a slow PC (17 ms "
                                "gives about 30 FPS). 0 turns it off.",
@@ -695,6 +699,10 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_LOGIC_OVERLAP_DESC] = "Для портативных устройств вроде Steam Deck: ниже 60 кадров/с игра продолжает работу, пока "
                                    "графический чип ещё рисует, и частота кадров растёт. На ПК с отдельной видеокартой "
                                    "пользы нет. На Steam Deck включено по умолчанию.",
+    [UI_MENU_VK_RECORDER] = "Графические команды в отдельном потоке",
+    [UI_MENU_VK_RECORDER_DESC] = "Для портативных устройств вроде Steam Deck: вызовы графического драйвера делает второй поток, "
+                                 "и частота кадров растёт, когда её ограничивает процессор. На ПК с картой AMD некоторые "
+                                 "драйверы с этим вылетали. На Steam Deck включено по умолчанию.",
     [UI_MENU_TICK_SLOW] = "Тестовая задержка кадра",
     [UI_MENU_TICK_SLOW_DESC] = "Только для тестов: ждёт столько перед шагами игры в каждом кадре, изображая медленный "
                                "ПК (17 мс дают около 30 FPS). 0 выключает.",
@@ -1066,6 +1074,10 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_LOGIC_OVERLAP_DESC] = "Steam Deck 같은 휴대용 기기용: 60fps 미만에서 그래픽 칩이 그리는 동안 게임이 계속 진행되어 "
                                    "프레임 속도가 올라갑니다. 별도 그래픽 카드가 있는 PC에서는 이득이 없습니다. "
                                    "Steam Deck에서는 기본으로 켜집니다.",
+    [UI_MENU_VK_RECORDER] = "그래픽 명령을 별도 스레드로",
+    [UI_MENU_VK_RECORDER_DESC] = "Steam Deck 같은 휴대용 기기용: 두 번째 스레드가 그래픽 드라이버 호출을 맡아, 프로세서가 한계일 때 "
+                                 "프레임 속도가 올라갑니다. AMD 카드가 있는 PC에서는 일부 드라이버에서 충돌이 있었습니다. "
+                                 "Steam Deck에서는 기본으로 켜집니다.",
     [UI_MENU_TICK_SLOW] = "테스트 프레임 지연",
     [UI_MENU_TICK_SLOW_DESC] = "테스트 전용: 매 프레임의 게임 단계 전에 이만큼 기다려 느린 PC를 흉내 냅니다(17ms는 약 "
                                "30 FPS). 0은 끕니다.",
