@@ -1213,8 +1213,29 @@ static int descriptor_key(const dpool_ref *pool, int id, uint32_t limit, VkDescK
 }
 
 // Texture lock held. Entries are addressed by their bytes, so wrappers and overlapping table views share updates.
+// The slots found are kept by descriptor address, while no pool changed (vk_mem_gen) and no slot was removed
+// (desc_gone): the way through the pool index and the hash table takes a lock and several cold cache lines, and a draw
+// looks up every texture it binds. Direct-mapped; a slot not found is not kept.
+#define DESC_HIT_N 8192
+static struct { uint64_t addr, gen; DescSlot *d; } desc_hit[DESC_HIT_N];
+static uint64_t desc_gone;   // bumped whenever slots are freed
+
 static DescSlot *descriptor_slot(const dpool_ref *pool, int id, uint32_t limit, int create) {
     VkDescKey key;
+    uint64_t gen = vk_mem_gen() + desc_gone, addr = 0;   // both only grow; read before the lookup
+    typeof(desc_hit[0]) *hit = NULL;
+    if (pool && pool->addr && pool->count <= limit && id >= 0 && (uint32_t)id < pool->count) {
+        addr = pool->addr + (uint64_t)(uint32_t)id * NVN_DESCRIPTOR_BYTES;
+        hit = &desc_hit[addr / NVN_DESCRIPTOR_BYTES % DESC_HIT_N];
+        if (hit->d && hit->addr == addr && hit->gen == gen) {
+            static int check = -1;   // TOTK_RESOLVE_CHECK=1: compared with the full lookup, stops on a difference
+            if (check < 0) check = cfg_get("TOTK_RESOLVE_CHECK") && strcmp(cfg_get("TOTK_RESOLVE_CHECK"), "0");
+            if (check && descriptor_key(pool, id, limit, &key) && nvn_hm_get(&descriptors, &key) != hit->d &&
+                vk_mem_gen() + desc_gone == gen)
+                rt_fatal("vk: the kept slot of descriptor %d at %#llx differs from the lookup", id, (unsigned long long)addr);
+            return hit->d;
+        }
+    }
     if (!descriptor_key(pool, id, limit, &key)) return NULL;
     DescSlot *d = nvn_hm_get(&descriptors, &key);
     if (!d && create) {
@@ -1222,6 +1243,7 @@ static DescSlot *descriptor_slot(const dpool_ref *pool, int id, uint32_t limit, 
         if (!d) rt_fatal("vk: out of memory for a descriptor");
         nvn_hm_put(&descriptors, &key, d);
     }
+    if (d && hit) *hit = (typeof(*hit)){addr, gen, d};
     return d;
 }
 
@@ -2308,7 +2330,7 @@ void vk_texture_descriptors_retire(uint64_t addr, uint64_t size, uint64_t storag
         gone[n++] = key;
     }
     for (uint32_t i = 0; i < n; i++) free(nvn_hm_del(&descriptors, &gone[i]));
-    if (n) slots_gen++, samp_gen++;
+    if (n) slots_gen++, samp_gen++, desc_gone++;
     free(gone);
     unlock();
 }
@@ -2359,6 +2381,7 @@ void vk_texture_shutdown(void) {
     by_key = (nvn_hmap){.klen = sizeof(TexKey)};
     by_addr = (nvn_hmap){.klen = 8};
     samplers = (nvn_hmap){.klen = sizeof(samp_par)};
+    desc_gone++;
     for (uint32_t i = 0; i < descriptors.cap; i++) free(descriptors.vals[i]);
     free(descriptors.keys), free(descriptors.vals);
     descriptors = (nvn_hmap){.klen = sizeof(VkDescKey)};

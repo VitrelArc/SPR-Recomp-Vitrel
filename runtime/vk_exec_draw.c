@@ -156,7 +156,7 @@ static struct { uint32_t n[2], pn[2]; uint8_t sig[2][DS_SIG_BYTES], psig[2][DS_S
 // TOTK_BIND_STATS counters (bind_stats).
 static struct {
     int on;
-    uint64_t draws, bind[2], desc[2], push, push_skip, set_new, set_reuse, ac_miss, same_prog, same_all, bind_skip;
+    uint64_t draws, bind[2], desc[2], push, push_skip, set_new, set_reuse, ac_miss, same_prog, same_all, bind_skip, c1_copy, c1_hit;
 } BS = {-1};
 
 // The inputs of the last graphics bind_resources (bind_sig) and what its build counted for the traffic census, which a
@@ -1161,11 +1161,22 @@ static VkDescriptorBufferInfo ubo_info(VkExec *ex, int st, int slot) {
             if (c1 < len && bind_range(ex, (uint64_t)(uintptr_t)code + c1, len - c1, align, max, VK_MUSE_UBO, 0, 0, &bi))
                 return bi;
             if (c1 < len && len - c1 <= max) {   // NVN 2 stages: the lowered code (nvn2_lower.cpp) is host memory
+                // nvn2_lower never changes or frees it, so one copy per submission serves every draw of the program,
+                // and draws with equal inputs keep equal descriptors (bind_sig).
+                static struct { uint64_t serial, fence; VkDescriptorBufferInfo bi; int st; } made[256];
+                typeof(made[0]) *m = &made[(ex->prog->serial * 8 + (uint64_t)st) * 0x9E3779B97F4A7C15ull >> 56];
+                if (ex->prog->serial && m->serial == ex->prog->serial && m->st == st && m->fence == ex->fence) {
+                    BS.c1_hit++;
+                    return m->bi;
+                }
                 VkBuffer b;
                 VkDeviceSize o;
-                RS.volatile_ = 1;
+                RS.volatile_ |= !ex->prog->serial;
                 memcpy(scratch(ex, len - c1, &b, &o), code + c1, len - c1);
-                return (VkDescriptorBufferInfo){b, o, len - c1};
+                BS.c1_copy++;
+                bi = (VkDescriptorBufferInfo){b, o, len - c1};
+                *m = (typeof(*m)){ex->prog->serial, ex->fence, bi, st};
+                return bi;
             }
         }
     } else if (slot == 17 && st != NVN_STAGE_GS) {
@@ -2000,15 +2011,19 @@ static void tex_info_full(VkExec *ex, const GfxShaderRes *r, uint64_t h, int sto
 // with its hash probe and the sampler lookup. Storage images, which note their binding per submission, are
 // not kept. Direct-mapped; texture lock held. TOTK_TEX_MEMO=0 turns it off; =check computes every hit again and stops
 // on a difference.
+// One cache line an entry: the table is larger than a small CPU's L2 cache, so a lookup is mostly a cache miss.
 #define TD_N 8192
 static struct {
-    uint64_t context, h, tok;
-    uint32_t gen, epoch, sgen;
+    _Alignas(64) uint64_t h;
+    uint64_t tok;
+    VkImage image;
+    VkSampler sampler;
+    VkImageView view;
+    uint32_t context, gen, epoch, sgen;
     uint16_t type;
     uint8_t separate, valid;
-    VkImage image;
-    VkDescriptorImageInfo out;
 } TD[TD_N];
+_Static_assert(sizeof TD[0] == 64, "a texture descriptor memo entry is one cache line");
 
 static void tex_info_lookup(VkExec *ex, const GfxShaderRes *r, uint64_t h, int storage, int separate,
                             VkDescriptorImageInfo *out) {
@@ -2018,15 +2033,15 @@ static void tex_info_lookup(VkExec *ex, const GfxShaderRes *r, uint64_t h, int s
     if (!h || storage || !td_on || ex->nsnap) return tex_info_full(ex, r, h, storage, separate, out, &image);
     uint32_t gen = vk_texture_slots_gen(), ep = vk_texture_epoch(), sg = vk_sampler_gen();   // before any lookup
     typeof(TD[0]) *m = &TD[(h * 0x9E3779B97F4A7C15ull ^ (uint64_t)r->type << 7 ^ (uint64_t)separate) >> 51];
-    if (m->valid && m->context == descriptor_serial && m->h == h && m->type == r->type && m->separate == separate && m->sgen == sg &&
+    if (m->valid && m->context == (uint32_t)descriptor_serial && m->h == h && m->type == r->type && m->separate == separate && m->sgen == sg &&
         slot_still(ex, &m->gen, m->tok, h, gen)) {
         if (m->epoch != ep) {   // the slot's first binding in this submission: only its storage check is due
             vk_texture_by_id_locked(&ex->tex_pool, (int)(h & 0xfffff), NULL, NULL);
             m->epoch = ep;
         }
-        *out = m->out;
-        out->imageLayout = m->image && ex->nfbl && in_fbl(ex, m->image) ? VK_IMAGE_LAYOUT_ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT
-                                                                          : VK_IMAGE_LAYOUT_GENERAL;
+        *out = (VkDescriptorImageInfo){m->sampler, m->view,
+                                       m->image && ex->nfbl && in_fbl(ex, m->image)
+                                           ? VK_IMAGE_LAYOUT_ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT : VK_IMAGE_LAYOUT_GENERAL};
         if (td_on == 2) {
             VkDescriptorImageInfo full;
             tex_info_full(ex, r, h, storage, separate, &full, &image);
@@ -2038,8 +2053,9 @@ static void tex_info_lookup(VkExec *ex, const GfxShaderRes *r, uint64_t h, int s
     }
     uint64_t tok = token_of(ex, h);   // before the lookup
     tex_info_full(ex, r, h, storage, separate, out, &image);
-    *m = (typeof(*m)){.context = descriptor_serial, .h = h, .tok = tok, .gen = gen, .epoch = ep, .sgen = sg, .type = r->type,
-                      .separate = (uint8_t)separate, .valid = 1, .image = image, .out = *out};
+    *m = (typeof(*m)){.context = (uint32_t)descriptor_serial, .h = h, .tok = tok, .gen = gen, .epoch = ep, .sgen = sg,
+                      .type = r->type, .separate = (uint8_t)separate, .valid = 1, .image = image, .sampler = out->sampler,
+                      .view = out->imageView};
 }
 
 static void tex_info_full(VkExec *ex, const GfxShaderRes *r, uint64_t h, int storage, int separate,
@@ -2326,9 +2342,10 @@ static void bind_stats(const VkPipeInfo *info) {
         rt_log("vk_exec: per draw over %llu draws: vertex %.2f bindings %.2f descriptors, fragment %.2f bindings %.2f descriptors",
                (unsigned long long)BS.draws, BS.bind[0] / d, BS.desc[0] / d, BS.bind[1] / d, BS.desc[1] / d);
         rt_log("vk_exec: per draw: pushes %.3f skipped %.3f, sets written %.3f reused %.3f, texture types %.3f; "
-               "same program and state as the draw before %.3f, also same buffers %.3f; descriptor builds skipped %.3f",
+               "same program and state as the draw before %.3f, also same buffers %.3f; descriptor builds skipped %.3f; "
+               "shader constants copied %.3f reused %.3f",
                BS.push / d, BS.push_skip / d, BS.set_new / d, BS.set_reuse / d, BS.ac_miss / d, BS.same_prog / d,
-               BS.same_all / d, BS.bind_skip / d);
+               BS.same_all / d, BS.bind_skip / d, BS.c1_copy / d, BS.c1_hit / d);
     }
 }
 

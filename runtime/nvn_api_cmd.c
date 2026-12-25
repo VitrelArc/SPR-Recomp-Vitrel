@@ -168,7 +168,8 @@ static const tex_t *tex_pin(const NVNtexture *nt) {
 // adding control memory again releases the copies recorded there without walking every live copy. 4 KiB pages cost
 // about 500 lookups per AddControlMemory under the exclusive lock (1.4.3 field: 53 calls a frame, 2 MiB ranges, 3.7
 // copies per page), and the recording threads waited on it.
-typedef struct { uint64_t bytes, made_at, id; uint32_t refs, deferred; } copy_prefix;
+// deferred, waits: the recording holds deferred binds or pushes, WaitSync commands (flatten_recording).
+typedef struct { uint64_t bytes, made_at, id; uint32_t refs; uint16_t deferred, waits; } copy_prefix;
 _Static_assert(sizeof(copy_prefix) % 8 == 0, "records stay 8-byte aligned");
 typedef struct { uintptr_t lo, hi; uint8_t *copy; } cmd_copy;
 typedef struct { cmd_copy *v; uint32_t n, cap; } copy_bucket;
@@ -264,7 +265,7 @@ static uint8_t *flatten_recording(const uint8_t *p, size_t n) {
     uint8_t *out = malloc(sizeof(copy_prefix) + n);
     if (!out) rt_fatal("nvn: command copy allocation");
     memcpy(out + sizeof(copy_prefix), p, n);
-    int deferred = 0;
+    int deferred = 0, waits = 0;
     for (size_t at = 0;;) {   // the records stay checked: a corrupt one stops here, not in the replay
         op_hdr h;
         memcpy(&h, p + at, sizeof h);
@@ -277,13 +278,14 @@ static uint8_t *flatten_recording(const uint8_t *p, size_t n) {
         if ((h.op == OP_BIND_TEX || h.op == OP_BIND_IMG || h.op == OP_BIND_SAMP) &&
             h.size >= 8 + offsetof(p_bind_handles, h))
             deferred |= ((const p_bind_handles *)(p + at + 8))->src != 0;
+        waits |= h.op == OP_WAIT_SYNC;
         at += h.size;
         if (h.op == OP_END) {
             if (at != n) rt_fatal("nvn: recording at %p ends at %zu of %zu bytes", (const void *)p, at, n);
             break;
         }
     }
-    *(copy_prefix *)out = (copy_prefix){.bytes = n, .refs = 1, .deferred = deferred};
+    *(copy_prefix *)out = (copy_prefix){.bytes = n, .refs = 1, .deferred = (uint16_t)deferred, .waits = (uint16_t)waits};
     return out + sizeof(copy_prefix);
 }
 
@@ -1009,6 +1011,8 @@ static uint64_t wait_target(const uint8_t *p, int depth) {
 static void wait_submission(const uint64_t *handles, int n) {
     uint64_t target = 0;
     for (int i = 0; i < n; i++) {
+        // Few recordings wait: walking every record of all of them again took 2 to 4 % of the replaying thread.
+        if (!((const copy_prefix *)(uintptr_t)handles[i] - 1)->waits) continue;
         uint64_t value = wait_target((const uint8_t *)(uintptr_t)handles[i], 0);
         if (value > target) target = value;
     }

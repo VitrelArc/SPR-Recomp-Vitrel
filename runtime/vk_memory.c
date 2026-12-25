@@ -533,6 +533,12 @@ static _Thread_local ResolveHit rhit[RHIT_SLOTS];
 
 static ResolveHit *rhit_slot(uint64_t addr) { return &rhit[(addr >> 12 ^ addr >> 21) & (RHIT_SLOTS - 1)]; }
 
+// The same by the 1 MiB block of the address, asked when the page's slot misses: a frame's draws read more pages than
+// there are slots, but few pools.
+#define RHIT_BIG 64
+static _Thread_local ResolveHit rhit_big[RHIT_BIG];
+static ResolveHit *rhit_big_slot(uint64_t addr) { return &rhit_big[(addr >> 20 ^ addr >> 27) & (RHIT_BIG - 1)]; }
+
 static int resolve_check_on(void) {
     static int on = -1;
     if (on < 0) {
@@ -645,6 +651,7 @@ int vk_mem_resolve(uint64_t addr, uint64_t size, VkMemSpan *out) {
     memset(out, 0, sizeof *out);
     uint64_t g = __atomic_load_n(&pool_gen, __ATOMIC_ACQUIRE), end = addr + size;
     const ResolveHit *h = rhit_slot(addr);
+    if (h->gen != g || addr < h->lo || end > h->hi) h = rhit_big_slot(addr);
     if (end >= addr && h->gen == g && addr >= h->lo && end <= h->hi) {
         out->buffer = h->buf;
         out->offset = addr - h->base;
@@ -680,6 +687,7 @@ static int resolve_locked(uint64_t addr, uint64_t size, VkMemSpan *out) {
             h->lo = e->lo, h->hi = e->hi, h->buf = r->buf, h->cls = rec_class(r);
             if (r->kind == POOL_IMPORT) h->base = r->import_lo, h->end = r->import_hi, h->alloc = NULL, h->pool = r;
             else h->base = r->lo, h->end = r->lo + r->size, h->alloc = r->alloc, h->pool = NULL;
+            *rhit_big_slot(addr) = *h;
         }
     }
     if (r && r->kind == POOL_IMPORT && r->buf) {
