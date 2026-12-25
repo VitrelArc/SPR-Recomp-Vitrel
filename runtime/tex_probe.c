@@ -390,6 +390,16 @@ static int test_import(pool_t *pool) {
         GCHECK(equal, "shadow sync copied bytes covered by overlapping pending GPU writes");
         vk_gpu_written(a + 0x31000, 0x1800);
         vk_gpu_written(a + 0x32000, 0x1800);
+        for (int i = 0; i < 0x4000; i++)   // the GPU changed nothing there: the CPU's newer bytes stay, and go in next
+            if (m[0x30000 + i] != 0x22) { equal = 0; break; }
+        GCHECK(equal, "a write-back replaced bytes the CPU wrote after the submission");
+        vk_mem_resolve(a + 0x30000, 0x4000, &sp);
+        vk_mem_shadow_sync();
+        copy_wait(sp.buffer, sp.offset, sb, 0, 0x4000);
+        vmaInvalidateAllocation(c->vma, sa, 0, VK_WHOLE_SIZE);
+        for (int i = 0; i < 0x4000; i++)
+            if (s[i] != 0x22) { equal = 0; break; }
+        GCHECK(equal, "shadow sync skipped the CPU's bytes a write-back kept");
         memset(m + 0x30000, 0x33, 0x4000);
         vk_mem_resolve(a + 0x30000, 0x4000, &sp);
         vk_mem_shadow_sync();
@@ -398,7 +408,24 @@ static int test_import(pool_t *pool) {
         for (int i = 0; i < 0x4000; i++)
             if (s[i] != 0x33) { equal = 0; break; }
         GCHECK(equal, "shadow sync retained a completed GPU write in its pending index");
-        g_gpu_checks += 3;
+        // A value the CPU resets while an older GPU write of it is pending, then a second GPU write: the reset stays at
+        // the first write's fence, and the second write arrives at its own.
+        vk_mem_gpu_pending(a + 0x31000, 0x1000);
+        vk_mem_shadow_sync();
+        for (int i = 0; i < 0x1000; i++) s[i] = 0x61, s[0x1000 + i] = 0x71;
+        vmaFlushAllocation(c->vma, sa, 0, VK_WHOLE_SIZE);
+        copy_wait(sb, 0, sp.buffer, sp.offset + 0x1000, 0x1000);
+        memset(m + 0x31000, 0, 0x1000);
+        vk_mem_resolve(a + 0x30000, 0x4000, &sp);
+        vk_mem_gpu_pending(a + 0x31000, 0x1000);
+        vk_mem_shadow_sync();
+        vk_gpu_written(a + 0x31000, 0x1000);
+        GCHECK(m[0x31000] == 0 && m[0x31fff] == 0, "a write-back replaced the CPU's reset (%#x)", m[0x31000]);
+        copy_wait(sb, 0x1000, sp.buffer, sp.offset + 0x1000, 0x1000);
+        vk_gpu_written(a + 0x31000, 0x1000);
+        GCHECK(m[0x31000] == 0x71 && m[0x31fff] == 0x71, "a GPU write after the CPU's reset did not arrive (%#x)", m[0x31000]);
+        memset(m + 0x30000, 0x33, 0x4000);
+        g_gpu_checks += 7;
     }
     vmaDestroyBuffer(c->vma, sb, sa);
 

@@ -240,9 +240,12 @@ static uint64_t consumed_event, early_waits, stale_waits;
 static void present_wait(Cpu *c) {
     uint64_t ev = c->x[0];
     if (ev && plat_thread_id() == game_tid &&
-        __atomic_compare_exchange_n(&consumed_event, &ev, 0, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
+        __atomic_compare_exchange_n(&consumed_event, &ev, 0, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+        nvn_present_wait_now();
         return;
+    }
     rt_call(c, WAIT_EVENT, 1, c->x[0]);
+    nvn_present_wait_now();   // TOTK_LOGIC_OVERLAP: the present did not wait for the GPU
 }
 
 // x0 = the framework (procFrame's x19). Runs on the game thread only, once per frame.

@@ -42,6 +42,9 @@ static unsigned phases[MAX_N];
 static int steps, waits;     // calls of the step and of WaitEvent in the frame
 static int wait_before;      // steps already run at the first WaitEvent
 static uint64_t event;       // the event the next WaitEvent has to name
+static int gpu_waits, gpu_wait_after;   // calls of the wait for the GPU, and the WaitEvent calls before the last one
+
+void nvn_present_wait_now(void) { gpu_waits++, gpu_wait_after = waits; }
 
 // The ground query as the game keeps it: two rings of three GPU counter queries used by turns. Each step reads the
 // finished ones of one ring in order, then records a request into the other. A deferred step's commands are dropped.
@@ -150,7 +153,10 @@ static int hand_off(void) {
 static void wait_event(uint64_t ev) {
     Cpu c = {0};
     c.x[0] = event = ev;
+    int before = gpu_waits;
     host[4](&c);
+    // The draw follows: with TOTK_LOGIC_OVERLAP the present left the wait for the GPU to this place, consumed event or not.
+    CHECK(gpu_waits == before + 1 && gpu_wait_after == waits);
 }
 
 static uint32_t rnd(void) { static uint32_t s = 1; s ^= s << 13, s ^= s >> 17, s ^= s << 5; return s; }

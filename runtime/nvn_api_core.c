@@ -70,6 +70,7 @@ __attribute__((weak)) void nvn_submit_prepare(const uint64_t *handles, uint64_t 
 __attribute__((weak)) void nvn_submit_release(const uint64_t *records, int n) { (void)records; (void)n; }
 __attribute__((weak)) void gfx_replay_before_catchup(void) {}
 __attribute__((weak)) int gfx_replay_async(void) { return 0; }
+__attribute__((weak)) int gfx_shadow_storage(void) { return 0; }
 
 
 // ---------- pools: GPU window (section 3.1) and the address index
@@ -672,6 +673,28 @@ int nvn_submit_wait_mode(void) {
         if (mode) rt_log("nvn: %s waits for the GPU (DKB_SUBMIT_WAIT=%d)", mode == 1 ? "every submit" : "every present", mode);
     }
     return mode;
+}
+
+// TOTK_LOGIC_OVERLAP (Splatoon Raiders below 60 fps): QueuePresentTexture returns once the frame is replayed, and the
+// game thread waits for the GPU right before it builds the next frame instead (raiders_tick.c present_wait). The second
+// and later game steps of a frame, which start only after the previous present (calc_frame), then run beside the GPU
+// instead of after it. Every write of the draw itself still comes after the GPU's reads. The steps' writes do not, so
+// this works only with shadow storage (vk_memory.c, the default on Linux), where the GPU reads a copy of guest memory
+// that a submission fills: there the steps cannot change what the GPU still reads. On by default with the Deck profile.
+static uint64_t late_fence;
+
+int nvn_present_wait_later(uint64_t fence) {
+    if (!gfx_shadow_storage() || !raiders_tick_active() || !cfg_bool("TOTK_LOGIC_OVERLAP")) return 0;
+    uint64_t was = __atomic_load_n(&late_fence, __ATOMIC_RELAXED);
+    while (fence > was && !__atomic_compare_exchange_n(&late_fence, &was, fence, 1, __ATOMIC_RELEASE, __ATOMIC_RELAXED)) {}
+    return 1;
+}
+
+void nvn_present_wait_now(void) {
+    uint64_t f = __atomic_load_n(&late_fence, __ATOMIC_ACQUIRE);
+    if (!f || gfx_backend()->fence_done() >= f) return;
+    NVN_BLOCKING();
+    gfx_backend()->fence_wait(f, 1000000000ull);
 }
 
 // The producer (1.2.1 main f_70008c6460) releases the read lock on obj+0x538 at lr 0x70008c70c8; when

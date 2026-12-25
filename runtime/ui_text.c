@@ -302,6 +302,10 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                           "steps a frame make the game run that many times faster.",
     [UI_MENU_TICK_ONCE] = "One step a frame", [UI_MENU_TICK_TWO] = "2 steps a frame",
     [UI_MENU_TICK_THREE] = "3 steps a frame", [UI_MENU_TICK_FOUR] = "4 steps a frame",
+    [UI_MENU_LOGIC_OVERLAP] = "Overlap game and graphics",
+    [UI_MENU_LOGIC_OVERLAP_DESC] = "For handhelds such as the Steam Deck: below 60 fps the game goes on while the graphics chip still "
+                                   "draws, which raises the frame rate. On a PC with its own graphics card it gains nothing. "
+                                   "On by default on the Steam Deck.",
     [UI_MENU_TICK_SLOW] = "Test delay each frame",
     [UI_MENU_TICK_SLOW_DESC] = "Test only: waits this long before every frame's game steps, to imitate a slow PC (17 ms "
                                "gives about 30 FPS). 0 turns it off.",
@@ -687,6 +691,10 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
                           "базовый режим, а 2–4 шага за кадр ускоряют игру во столько же раз.",
     [UI_MENU_TICK_ONCE] = "Один шаг за кадр", [UI_MENU_TICK_TWO] = "2 шага за кадр",
     [UI_MENU_TICK_THREE] = "3 шага за кадр", [UI_MENU_TICK_FOUR] = "4 шага за кадр",
+    [UI_MENU_LOGIC_OVERLAP] = "Игра и графика одновременно",
+    [UI_MENU_LOGIC_OVERLAP_DESC] = "Для портативных устройств вроде Steam Deck: ниже 60 кадров/с игра продолжает работу, пока "
+                                   "графический чип ещё рисует, и частота кадров растёт. На ПК с отдельной видеокартой "
+                                   "пользы нет. На Steam Deck включено по умолчанию.",
     [UI_MENU_TICK_SLOW] = "Тестовая задержка кадра",
     [UI_MENU_TICK_SLOW_DESC] = "Только для тестов: ждёт столько перед шагами игры в каждом кадре, изображая медленный "
                                "ПК (17 мс дают около 30 FPS). 0 выключает.",
@@ -1054,6 +1062,10 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
                           "배수만큼 빠르게 실행합니다.",
     [UI_MENU_TICK_ONCE] = "프레임당 1단계", [UI_MENU_TICK_TWO] = "프레임당 2단계",
     [UI_MENU_TICK_THREE] = "프레임당 3단계", [UI_MENU_TICK_FOUR] = "프레임당 4단계",
+    [UI_MENU_LOGIC_OVERLAP] = "게임과 그래픽 동시 처리",
+    [UI_MENU_LOGIC_OVERLAP_DESC] = "Steam Deck 같은 휴대용 기기용: 60fps 미만에서 그래픽 칩이 그리는 동안 게임이 계속 진행되어 "
+                                   "프레임 속도가 올라갑니다. 별도 그래픽 카드가 있는 PC에서는 이득이 없습니다. "
+                                   "Steam Deck에서는 기본으로 켜집니다.",
     [UI_MENU_TICK_SLOW] = "테스트 프레임 지연",
     [UI_MENU_TICK_SLOW_DESC] = "테스트 전용: 매 프레임의 게임 단계 전에 이만큼 기다려 느린 PC를 흉내 냅니다(17ms는 약 "
                                "30 FPS). 0은 끕니다.",
