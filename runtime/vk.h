@@ -376,6 +376,7 @@ VkQueryPool vk_ts_pool(uint32_t pairs, float *period);
 void vk_defer_image(VkImage img, VmaAllocation alloc);   // alloc NULL: vkDestroyImage only
 void vk_defer_view(VkImageView view);
 void vk_exec_image_gone(VkImage image);   // destroy_tex, texture lock held: the replay's views of image go with it
+void vk_exec_image_written(VkImage image);   // written other than by a draw or clear of the replay's passes; any thread
 void vk_defer_buffer(VkBuffer buf, VmaAllocation alloc);
 // ---- ASTC (vk_astc.c). TOTK_ASTC = auto | gpu | native | cpu | check; see vk_astc.c.
 enum { VK_ASTC_CPU, VK_ASTC_GPU, VK_ASTC_NATIVE, VK_ASTC_CHECK };
@@ -427,6 +428,7 @@ typedef struct {
     uint8_t mirrored, gpu_owned;
     uint8_t cube_compat;           // created CUBE_COMPATIBLE: a cube view may be made of it whatever its target was
     uint8_t bound;                 // aliases physical-pool memory (physical and virtual pools)
+    uint8_t storage_bound;         // was bound as a storage image: a shader may write it
     uint8_t block_views;           // BC image that renders through uncompressed views of its blocks (BLOCK_TEXEL_VIEW_
                                    // COMPATIBLE + EXTENDED_USAGE: only those views may use COLOR_ATTACHMENT)
     uint8_t swz[4];               // NVN texture swizzle selectors (nvnTextureBuilderSetSwizzle); a view swizzle replaces them

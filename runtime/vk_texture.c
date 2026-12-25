@@ -1640,6 +1640,7 @@ void vk_texture_storage_bound_locked(const VkTexImage *img) {
     Tex *e = (Tex *)img;   // pub is the first member
     uint64_t f = vk_exec_recording_fence();
     if (f > e->wr_fence) e->wr_fence = f;
+    e->pub.storage_bound = 1;
 }
 
 uint64_t vk_texture_last_write(const tex_t *t) {

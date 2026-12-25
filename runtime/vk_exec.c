@@ -78,14 +78,15 @@ void vk_exec_frame_log(const tex_t *p, uint64_t frame) {
                                   fw[i].h, fw[i].fmt, fw[i].n);
     }
     rt_log("frame %llu: submits %llu passes %llu draws %llu/%llu clears %llu copies %llu dispatches %llu; present %p "
-           "%ux%u/%#x written %d; feedback draws %llu barriers %llu restarts %llu layouts %llu copies %llu; vertex repacks %llu; "
+           "%ux%u/%#x written %d; feedback draws %llu barriers %llu restarts %llu layouts %llu copies %llu (%llu texels); vertex repacks %llu; "
            "targets%s",
            (unsigned long long)frame, (unsigned long long)f->submits,
            (unsigned long long)f->passes, (unsigned long long)f->draws, (unsigned long long)f->draws_seen,
            (unsigned long long)f->clears, (unsigned long long)f->copies, (unsigned long long)f->dispatches,
            p ? (const void *)p->mem : NULL, p ? p->d.width : 0, p ? p->d.height : 0, p ? (uint32_t)p->d.format : 0,
            hit, (unsigned long long)f->fb_draws, (unsigned long long)f->fb_barriers, (unsigned long long)f->fb_restarts,
-           (unsigned long long)f->fb_layouts, (unsigned long long)f->fb_snaps, (unsigned long long)f->vtx_repacks, list);
+           (unsigned long long)f->fb_layouts, (unsigned long long)f->fb_snaps, (unsigned long long)f->fb_snap_texels,
+           (unsigned long long)f->vtx_repacks, list);
     memset(f, 0, sizeof *f);
     nfw = 0;
 }
@@ -854,6 +855,7 @@ static void clear_attachment(VkExec *ex, const VkClearAttachment *a) {
     VkClearRect cr = {vk_exec_scissor(ex), 0, ex->pass_layers};
     if (!cr.rect.extent.width || !cr.rect.extent.height) return;
     vkCmdClearAttachments(ex->cb, 1, a, 1, &cr);
+    if (a->aspectMask & VK_IMAGE_ASPECT_COLOR_BIT) vk_exec_snap_painted(ex, cr.rect);
     ex->recorded++;
     ex->fb_dirty |= a->aspectMask & VK_IMAGE_ASPECT_COLOR_BIT ? 1u << a->colorAttachment : 0x100u;
 }

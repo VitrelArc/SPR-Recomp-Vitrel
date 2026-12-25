@@ -151,7 +151,7 @@ typedef struct {
     uint64_t fb_draws, fb_barriers, fb_restarts, fb_layouts;   // feedback loops: draws sampling a written target of
                                                                // their pass, in-pass barriers, pass restarts, layout
                                                                // transitions
-    uint64_t fb_snaps;                                         // targets copied for the draw that samples them itself
+    uint64_t fb_snaps, fb_snap_texels;                         // targets copied for the draw that samples them itself
     uint64_t vtx_repacks;                                      // draws whose misaligned vertex data was repacked (AMD)
 } GfxExecFrame;
 enum { GFX_TOOL_PREPARE_SHADERS, GFX_TOOL_TRANSLATE_SHADERS, GFX_TOOL_WARM_SHADERS };   // GfxBackend.shader_tool

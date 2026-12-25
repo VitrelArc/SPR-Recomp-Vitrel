@@ -32,6 +32,7 @@
 #include "vk_ub_batch.h"
 #include "raiders_upscale_spv.h"
 #include "platform/platform.h"
+#include "snap_area.h"
 
 #define MAX_BINDINGS 128
 // NVN 2 compute parameter layout of the program being dispatched (gfx_shader_c0_layout), NULL for NVN 1: read by
@@ -723,6 +724,7 @@ VkImageView vk_exec_target_view(const VkTexImage *img, VkFormat format, VkImageV
 }
 
 void vk_exec_image_gone(VkImage image) {
+    vk_exec_image_written(image);
     vk_exec_bc_gone(image);
     vk_dlss_image_gone(image);
     vk_frame_inputs_image_gone(image);
@@ -1736,10 +1738,58 @@ static int geometry_feedback_safe(VkExec *ex, const GfxShader *vs, const GfxShad
 // target, the ink map among them, was read while its own draw wrote it, which is the streaking those reports show. When
 // the set is full, the copy used least recently goes (deferred to the end of the submissions that may still read it)
 // and makes room, so a draw that samples its own target always reads a copy.
+// A copy of a large target keeps its content, and only what changed since the last copy is copied again. Raiders paints
+// its mission ink into a 6400x6400 map, in areas of about 1% of it, with a draw that samples the map for each: copying
+// the whole map took 2.5 ms of GPU time on a Steam Deck, 19 times a frame in a raid fight. What draws and clears of the
+// replay's passes may have changed is their scissor (vk_exec_snap_painted). Every other write to the target
+// (vk_exec_image_written, called where image commands are recorded) makes the next copy a whole one again, and so does a
+// storage binding, for good (VkTexImage.storage_bound). TOTK_FEEDBACK_SNAP_AREA=0 copies whole targets, ab alternates.
 #define SNAP_IMAGES 16
-static struct { VkImage image; VmaAllocation alloc; VkFormat format; uint32_t w, h, slot; uint64_t used; } snap_imgs[SNAP_IMAGES];
+#define SNAP_AREA_MIN 4096   // width or height from which a target's changes are followed
+typedef struct {
+    VkImage image;
+    VmaAllocation alloc;
+    VkFormat format;
+    uint32_t w, h, slot;
+    uint64_t used;
+    VkImage of;      // the target it equals but for area; VK_NULL_HANDLE: none
+    SnapArea area;   // changed since the last copy
+} SnapImage;
+static SnapImage snap_imgs[SNAP_IMAGES];
 static int nsn;
 static uint64_t snap_clock;
+// Uploads are recorded by other threads too: the lock guards of and area; snap_followed, the number of copies with a
+// target, spares everything else the lock.
+static PlatMutex snap_lock = PLAT_MUTEX_INIT;
+static int snap_followed;
+
+static int snap_large(const VkTexImage *img) { return img->width >= SNAP_AREA_MIN || img->height >= SNAP_AREA_MIN; }
+
+static void snap_forget(SnapImage *s) {   // snap_lock held
+    if (s->of) __atomic_fetch_sub(&snap_followed, 1, __ATOMIC_RELAXED);
+    s->of = VK_NULL_HANDLE, s->area.n = 0;
+}
+
+void vk_exec_image_written(VkImage image) {
+    if (!image || !__atomic_load_n(&snap_followed, __ATOMIC_RELAXED)) return;
+    plat_mutex_lock(&snap_lock);
+    for (int i = 0; i < nsn; i++)
+        if (snap_imgs[i].of == image) snap_forget(&snap_imgs[i]);
+    plat_mutex_unlock(&snap_lock);
+}
+
+void vk_exec_snap_painted(VkExec *ex, VkRect2D r) {
+    if (!__atomic_load_n(&snap_followed, __ATOMIC_RELAXED)) return;
+    SnapRect q = {r.offset.x, r.offset.y, r.offset.x + (int32_t)r.extent.width, r.offset.y + (int32_t)r.extent.height};
+    for (uint32_t k = 0; k < ex->pass_ncolor && k < 8; k++) {
+        const VkExecTarget *t = &ex->color[k];
+        if (!t->image || !t->img || !snap_large(t->img)) continue;
+        plat_mutex_lock(&snap_lock);
+        for (int i = 0; i < nsn; i++)
+            if (snap_imgs[i].of == t->image) snap_area_add(&snap_imgs[i].area, q);
+        plat_mutex_unlock(&snap_lock);
+    }
+}
 
 // The copy for target slot slot: one image per format, size and slot, so that it outlives the targets it copies and
 // two targets of a draw never share one. busy holds the copies the same draw already took, which an eviction keeps.
@@ -1767,7 +1817,10 @@ static VkImage snap_image(const VkExecTarget *t, uint32_t slot, const VkImage *b
                        SNAP_IMAGES, snap_imgs[at].w, snap_imgs[at].h, (int)snap_imgs[at].format);
             vk_exec_image_gone(snap_imgs[at].image);
             vk_defer_image(snap_imgs[at].image, snap_imgs[at].alloc);
+            plat_mutex_lock(&snap_lock);
+            snap_forget(&snap_imgs[at]);
             snap_imgs[at] = snap_imgs[--nsn];
+            plat_mutex_unlock(&snap_lock);
             at = nsn;
         }
     }
@@ -1792,10 +1845,10 @@ static VkImage snap_image(const VkExecTarget *t, uint32_t slot, const VkImage *b
     VkDependencyInfo di = {.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO, .imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &ib};
     vkCmdPipelineBarrier2(vk_upload_begin(), &di);   // the upload batch goes to the queue before this part
     vk_upload_end();
-    snap_imgs[nsn].image = image, snap_imgs[nsn].alloc = alloc, snap_imgs[nsn].format = img->format;
-    snap_imgs[nsn].w = img->width, snap_imgs[nsn].h = img->height, snap_imgs[nsn].slot = slot;
-    snap_imgs[nsn].used = ++snap_clock;
-    nsn++;
+    plat_mutex_lock(&snap_lock);
+    snap_imgs[nsn++] = (SnapImage){.image = image, .alloc = alloc, .format = img->format, .w = img->width, .h = img->height,
+                                   .slot = slot, .used = ++snap_clock};
+    plat_mutex_unlock(&snap_lock);
     static int made;
     if (made++ < 2 * SNAP_IMAGES)   // after evictions start, a size the game comes back to would log again each time
         rt_log("vk: a draw samples a target it writes: it reads a copy (%ux%u format %d, target %u)", img->width,
@@ -1808,7 +1861,10 @@ static void snap_shutdown(void) {
         vk_exec_image_gone(snap_imgs[i].image);
         vk_defer_image(snap_imgs[i].image, snap_imgs[i].alloc);
     }
+    plat_mutex_lock(&snap_lock);
+    for (int i = 0; i < nsn; i++) snap_forget(&snap_imgs[i]);
     nsn = 0;
+    plat_mutex_unlock(&snap_lock);
 }
 
 // A target whose whole content is one 2D image, which is what snap_image copies.
@@ -1816,6 +1872,25 @@ static int snap_fits(const VkExecTarget *t) {
     const VkTexImage *img = t->img;
     return img && !t->is3d && !t->blocks && img->type == VK_IMAGE_TYPE_2D && img->levels == 1 && img->layers == 1 &&
            img->samples == 1 && img->aspect == VK_IMAGE_ASPECT_COLOR_BIT;
+}
+
+// What has to be copied from target t into its copy to make them equal, which they count as from here on.
+static SnapArea snap_missing(const VkExecTarget *t, VkImage copy) {
+    static int on = -1;
+    if (on < 0) on = rt_knob("FEEDBACK_SNAP_AREA", "1");
+    SnapArea a = {1, {{0, 0, (int32_t)t->img->width, (int32_t)t->img->height}}};
+    if (!snap_large(t->img) || t->img->storage_bound) return a;
+    plat_mutex_lock(&snap_lock);
+    for (int i = 0; i < nsn; i++) {
+        SnapImage *s = &snap_imgs[i];
+        if (s->image != copy) continue;
+        if (s->of == t->image && RT_KNOB_ON(on)) a = s->area;
+        if (!s->of) __atomic_fetch_add(&snap_followed, 1, __ATOMIC_RELAXED);
+        s->of = t->image, s->area.n = 0;
+        break;
+    }
+    plat_mutex_unlock(&snap_lock);
+    return a;
 }
 
 // Copies the colour targets among m that the draw with fragment shader fs writes itself; the draw's descriptors then
@@ -1845,10 +1920,19 @@ static uint32_t feedback_snapshot(VkExec *ex, const GfxShader *fs, uint32_t m) {
     for (uint32_t i = 0; i < 8; i++) {
         if (!(c >> i & 1)) continue;
         const VkExecTarget *t = &ex->color[i];
-        VkImageCopy rg = {.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, .dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
-                          .extent = {t->img->width, t->img->height, 1}};
-        vkCmdCopyImage(ex->cb, t->image, VK_IMAGE_LAYOUT_GENERAL, copy[i], VK_IMAGE_LAYOUT_GENERAL, 1, &rg);
-        ex->recorded++;
+        SnapArea a = snap_missing(t, copy[i]);
+        VkImageCopy rg[SNAP_RECTS];
+        for (int k = 0; k < a.n; k++) {
+            SnapRect q = a.r[k];
+            rg[k] = (VkImageCopy){.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, .srcOffset = {q.x0, q.y0, 0},
+                                  .dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, .dstOffset = {q.x0, q.y0, 0},
+                                  .extent = {(uint32_t)(q.x1 - q.x0), (uint32_t)(q.y1 - q.y0), 1}};
+        }
+        if (a.n) {
+            vkCmdCopyImage(ex->cb, t->image, VK_IMAGE_LAYOUT_GENERAL, copy[i], VK_IMAGE_LAYOUT_GENERAL, (uint32_t)a.n, rg);
+            ex->recorded++;
+        }
+        vk_exec_frame.fb_snap_texels += (uint64_t)snap_area_size(&a);
         ex->snap_of[ex->nsnap] = t->image, ex->snap[ex->nsnap] = copy[i], ex->nsnap++;
         vk_exec_frame.fb_snaps++;
     }
@@ -3352,6 +3436,7 @@ static int prepare_draw_impl(VkExec *ex, int prim, int32_t count, int restart) {
     if (!vs || (has_fs && !fs) || (want_gs && (!has_gs || !gs))) return 0;
     if (!geometry_feedback_safe(ex, vs, gs)) return 0;
     uint32_t fbl = feedback_prepare(ex, fs);
+    vk_exec_snap_painted(ex, sc);
     DP_MARK(DP_FB_SCAN);
     VkPipeState s = ex->pipe;
     s.vs = vs, s.fs = fs, s.gs = gs;

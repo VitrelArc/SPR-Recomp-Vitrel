@@ -116,7 +116,8 @@ Each one cost a session; they are listed so the next one does not repeat the sea
   flickering lines on AMD: a draw that samples a colour target it also writes reads a copy of it made just before the
   draw (`vk_exec_draw.c` `feedback_snapshot`, on by default on every GPU but NVIDIA's, `TOTK_FEEDBACK_SNAP`), as
   Maxwell's texture cache gives it the target's old content; Eglantine copies those targets on AMD too. The frame log's
-  "copies" counts them. If the streaks stay, `TOTK_FEEDBACK=restart` is the next thing to try.
+  "copies" counts them. A copy of a target of 4096 pixels or more (the 6400x6400 ink map) is kept and gets only the
+  areas painted since (`TOTK_FEEDBACK_SNAP_AREA=0` copies it whole). If the streaks stay, `TOTK_FEEDBACK=restart` is the next thing to try.
 - **The AMD streaks and white haze: 69-byte vertices (issues #2, #14, #29, #49).** The frame dumps of #49 (RX 7800 XT,
   RX 9070) and the passes.txt of #29 show the streaks already in the depth pre-pass (pass 18 of the first zone's frame:
   horizontal lines of geometry depth across the sky; the linear depth and lighting passes after it only carry them on).

@@ -445,6 +445,7 @@ typedef struct { VkImage s; VkImageLayout sl; VkImage d; VkImageLayout dl; uint3
 #define IMG_CMD(name, rtype, params, call, ...)                                                                         \
     void rc_vkCmd##name params {                                                                                       \
         mark(cb, #name);                                                                                                \
+        vk_exec_image_written(d);                                                                                      \
         if (!OWNED(cb)) { vkCmd##name call; return; }                                                                  \
         A_Img *a = put(R_##name, sizeof *a + sizeof(rtype) * n);                                                       \
         uint8_t *at = (uint8_t *)(a + 1);                                                                              \
@@ -460,9 +461,10 @@ IMG_CMD(ResolveImage, VkImageResolve, (VkCommandBuffer cb, VkImage s, VkImageLay
         uint32_t n, const VkImageResolve *r), (cb, s, sl, d, dl, n, r), s, sl, d, dl, n, NULL, 0)
 
 typedef struct { uint64_t s, d; VkImageLayout l; uint32_t n; const void *r; } A_Xfer;   // buffer or image handles
-#define XFER_CMD(name, rtype, params, call, S, D, L)                                                                    \
+#define XFER_CMD(name, rtype, params, call, S, D, L, WRITTEN)                                                           \
     void rc_vkCmd##name params {                                                                                       \
         mark(cb, #name);                                                                                                \
+        vk_exec_image_written(WRITTEN);                                                                                \
         if (!OWNED(cb)) { vkCmd##name call; return; }                                                                  \
         A_Xfer *a = put(R_##name, sizeof *a + sizeof(rtype) * n);                                                      \
         uint8_t *at = (uint8_t *)(a + 1);                                                                              \
@@ -471,11 +473,11 @@ typedef struct { uint64_t s, d; VkImageLayout l; uint32_t n; const void *r; } A_
         pub();                                                                                                          \
     }
 XFER_CMD(CopyBuffer, VkBufferCopy, (VkCommandBuffer cb, VkBuffer s, VkBuffer d, uint32_t n, const VkBufferCopy *r),
-         (cb, s, d, n, r), s, d, 0)
+         (cb, s, d, n, r), s, d, 0, VK_NULL_HANDLE)
 XFER_CMD(CopyBufferToImage, VkBufferImageCopy, (VkCommandBuffer cb, VkBuffer s, VkImage d, VkImageLayout dl, uint32_t n,
-         const VkBufferImageCopy *r), (cb, s, d, dl, n, r), s, d, dl)
+         const VkBufferImageCopy *r), (cb, s, d, dl, n, r), s, d, dl, d)
 XFER_CMD(CopyImageToBuffer, VkBufferImageCopy, (VkCommandBuffer cb, VkImage s, VkImageLayout sl, VkBuffer d, uint32_t n,
-         const VkBufferImageCopy *r), (cb, s, sl, d, n, r), s, d, sl)
+         const VkBufferImageCopy *r), (cb, s, sl, d, n, r), s, d, sl, VK_NULL_HANDLE)
 
 typedef struct { uint32_t na, nr; const VkClearAttachment *a; const VkClearRect *r; } A_ClearAttachments;
 void rc_vkCmdClearAttachments(VkCommandBuffer cb, uint32_t na, const VkClearAttachment *ca, uint32_t nr, const VkClearRect *r) {
@@ -492,6 +494,7 @@ typedef struct { VkImage i; VkImageLayout l; union { VkClearColorValue c; VkClea
 void rc_vkCmdClearColorImage(VkCommandBuffer cb, VkImage i, VkImageLayout l, const VkClearColorValue *c, uint32_t n,
                              const VkImageSubresourceRange *r) {
     mark(cb, "ClearColorImage");
+    vk_exec_image_written(i);
     if (!OWNED(cb)) { vkCmdClearColorImage(cb, i, l, c, n, r); return; }
     A_ClearImage *a = put(R_ClearColorImage, sizeof *a + sizeof *r * n);
     uint8_t *at = (uint8_t *)(a + 1);
