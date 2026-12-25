@@ -15,6 +15,7 @@
 #include <string.h>
 
 #include "cfg.h"
+#include "cheat_ink.h"
 #include "fs.h"
 #include "gfx.h"
 #include "input.h"
@@ -422,6 +423,7 @@ static void boot_main(void *arg) {
     dkb_camera_init();
     raiders_camera_init();
     raiders_tick_init();   // raiders_tick.c, TOTK_RAIDERS_TICK
+    cheat_ink_init();      // cheat_ink.c, TOTK_INK_OVERRIDE / TOTK_INK_COLOR
     frame_step_init();
     res_init();
     cb_addr[0] = hostfn_register("<rtld loader_ready>", cb_loader_ready);

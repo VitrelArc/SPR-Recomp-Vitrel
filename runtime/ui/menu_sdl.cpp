@@ -33,6 +33,10 @@ static ImGuiKey key_of(SDL_Scancode sc) {
     case SDL_SCANCODE_PAGEDOWN: return ImGuiKey_PageDown;
     case SDL_SCANCODE_LSHIFT: case SDL_SCANCODE_RSHIFT: return ImGuiKey_LeftShift;
     case SDL_SCANCODE_LCTRL: case SDL_SCANCODE_RCTRL: return ImGuiKey_LeftCtrl;
+    case SDL_SCANCODE_A: return ImGuiKey_A;
+    case SDL_SCANCODE_C: return ImGuiKey_C;
+    case SDL_SCANCODE_V: return ImGuiKey_V;
+    case SDL_SCANCODE_X: return ImGuiKey_X;
     case SDL_SCANCODE_Q: return ImGuiKey_Q;   // previous tab
     case SDL_SCANCODE_E: return ImGuiKey_E;   // next tab
     default: return ImGuiKey_None;
@@ -56,7 +60,18 @@ extern "C" void menu_sdl_event(const SDL_Event *e) {
         [[fallthrough]];
     case SDL_EVENT_KEY_UP:
         if (!menu_is_open()) return;
-        if (ImGuiKey k = key_of(e->key.scancode)) menu_event_key(k, e->type == SDL_EVENT_KEY_DOWN);
+        if (ImGuiKey k = key_of(e->key.scancode)) {
+            int down = e->type == SDL_EVENT_KEY_DOWN;
+            menu_event_key(k, down);
+            if (k == ImGuiKey_LeftCtrl) menu_event_key(ImGuiMod_Ctrl, down);
+            if (k == ImGuiKey_LeftShift) menu_event_key(ImGuiMod_Shift, down);
+        }
+        return;
+    case SDL_EVENT_TEXT_INPUT:
+        if (menu_is_open() && e->text.text) {
+            for (const unsigned char *p = (const unsigned char *)e->text.text; *p; p++)
+                if (*p >= 0x20 && *p < 0x7f) menu_event_char(*p);
+        }
         return;
     case SDL_EVENT_MOUSE_MOTION:
         if (menu_is_open()) menu_event_mouse_pos(e->motion.x * d, e->motion.y * d);

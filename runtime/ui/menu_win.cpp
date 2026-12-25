@@ -34,6 +34,10 @@ static ImGuiKey key_of(WPARAM vk) {
     case VK_NEXT: return ImGuiKey_PageDown;
     case VK_SHIFT: return ImGuiKey_LeftShift;
     case VK_CONTROL: return ImGuiKey_LeftCtrl;
+    case 'A': return ImGuiKey_A;
+    case 'C': return ImGuiKey_C;
+    case 'V': return ImGuiKey_V;
+    case 'X': return ImGuiKey_X;
     case 'Q': return ImGuiKey_Q;   // previous tab
     case 'E': return ImGuiKey_E;   // next tab
     default: return ImGuiKey_None;
@@ -61,8 +65,16 @@ extern "C" int menu_window_msg(HWND h, UINT m, WPARAM w, LPARAM l, LRESULT *res)
     case WM_KEYUP:
     case WM_SYSKEYUP:
         if (!menu_is_open()) return 0;
-        if (ImGuiKey k = key_of(w)) menu_event_key(k, m == WM_KEYDOWN || m == WM_SYSKEYDOWN);
+        if (ImGuiKey k = key_of(w)) {
+            int down = m == WM_KEYDOWN || m == WM_SYSKEYDOWN;
+            menu_event_key(k, down);
+            if (k == ImGuiKey_LeftCtrl) menu_event_key(ImGuiMod_Ctrl, down);
+            if (k == ImGuiKey_LeftShift) menu_event_key(ImGuiMod_Shift, down);
+        }
         return 0;   // F11 and the system keys keep working
+    case WM_CHAR:
+        if (menu_is_open() && w >= 0x20 && w < 0x10000) menu_event_char((unsigned int)w);
+        return 0;
     case WM_MOUSEMOVE:
         if (menu_is_open()) menu_event_mouse_pos((float)GET_X_LPARAM(l), (float)GET_Y_LPARAM(l));
         return 0;

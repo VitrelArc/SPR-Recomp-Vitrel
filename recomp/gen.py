@@ -678,6 +678,14 @@ def main():
             print(f'Raiders fixed tick unavailable: {error}', flush=True)
         else:
             print(f'Raiders fixed tick: procFrame at {proc_frame:#x}', flush=True)
+        import raiders_ink      # ink color override hooks, set raidersink, off by default
+        try:
+            ink = raiders_ink.resolve(args.exefs / 'main', mods)
+            table = raiders_timing.merge(table, ink, mods)
+        except patches.PatchError as error:
+            print(f'Raiders ink color override unavailable: {error}', flush=True)
+        else:
+            print('Raiders ink color override: all hooks matched', flush=True)
     patch_header = patches.header_text(table, GENERATED_MARKER)
     if pitch_map:
         patch_header += f'#define RT_RAIDERS_PITCH_MAP {pitch_map:#x}ull\n'

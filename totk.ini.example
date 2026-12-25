@@ -216,6 +216,18 @@
 # neither.
 # menu_lang = en
 
+[cheats]
+# Splatoon Raiders with update 65536 only, all of it off by default and in the F1 menu under Mods/Cheats. Changes while the
+# game runs take effect at once, and neither the save nor the enemies' ink is touched.
+# ink_override = 1 gives your own ink the color in ink_color (six hex digits, red green blue).
+# ink_override = 0
+# ink_color = E62E8A
+# The game turns the hue of glows and of the bow's dots over an enemy away from the ink's; 1 keeps it the same.
+# ink_accents_match = 0
+# The game darkens ink on the ground, depending on the light, until a color below about 70 % brightness is almost black, and
+# brightens the brightest ones; 1 keeps ground ink close to the chosen color.
+# ink_floor_match = 0
+
 [audio]
 # none mixes without opening an audio device.
 # audio = default
