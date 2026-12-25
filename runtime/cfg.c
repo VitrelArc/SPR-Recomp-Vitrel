@@ -118,12 +118,13 @@ static const CfgMeta metas[] = {
     {"COLOR_PRESET", "default", "default|vivid|clarity|custom", LIVE}, {"COLOR_BRIGHTNESS", "0", "-30..30", LIVE},
     {"COLOR_CONTRAST", "100", "70..150", LIVE}, {"COLOR_SATURATION", "100", "50..200", LIVE},
     {"COLOR_GAMMA", "1", "0.8..1.2", LIVE},
-    // HDR output (vk_hdr.c, experimental): the swapchain format is chosen at start; the nits apply at once
-    {"HDR", "0", "0|1", RESTART}, {"HDR_PEAK_NITS", "1000", "400..10000", LIVE}, {"HDR_GAME_NITS", "203", "80..500", LIVE},
+    // HDR output (vk_hdr.c, experimental): all apply at once; the nits' defaults come from the display when it
+    // reports them (cfg_hdr_display)
+    {"HDR", "0", "0|1", LIVE}, {"HDR_PEAK_NITS", "1000", "400..10000", LIVE}, {"HDR_GAME_NITS", "203", "80..500", LIVE},
     {"HDR_UI_NITS", "203", "80..500", LIVE},
     // Native HDR (ov_gfx.c, docs/hdr-native-plan.md) and its diagnostics: the call trace, and the switch of
-    // the highlight rewrite (spirv_hdr_shoulder.c; 0 keeps the game's curve, about 1.36x paper white). Read at start.
-    {"HDR_NATIVE", "0", "0|1", RESTART}, {"HDR_TRACE", "0", "0|1", RESTART},
+    // the highlight rewrite (spirv_hdr_shoulder.c; 0 keeps the game's curve, about 1.36x paper white), both read at start.
+    {"HDR_NATIVE", "0", "0|1", LIVE}, {"HDR_TRACE", "0", "0|1", RESTART},
     {"HDR_SHOULDER", "1", "0|1", RESTART},
     {"DEVICE_PROFILE", "auto", "auto|desktop|deck", RESTART},
     // Game
@@ -402,8 +403,34 @@ void cfg_each_active(void (*cb)(const char *key, const char *value, int from_env
     }
 }
 
+// The HDR nits' defaults for the display the window is on (cfg_hdr_display); the table's numbers without one.
+typedef struct { char num[2][16]; CfgMeta row[3]; } HdrRows;
+static const HdrRows *hdr_rows;
+
+void cfg_hdr_display(int peak, int white) {
+    const HdrRows *old = __atomic_load_n(&hdr_rows, __ATOMIC_ACQUIRE);
+    if (old && atoi(old->num[0]) == peak && atoi(old->num[1]) == white) return;
+    HdrRows *r = calloc(1, sizeof *r);   // a replaced one stays for readers; it changes with the display only
+    if (!r) return;
+    snprintf(r->num[0], sizeof r->num[0], "%d", peak);
+    snprintf(r->num[1], sizeof r->num[1], "%d", white);
+    r->row[0] = (CfgMeta){"HDR_PEAK_NITS", r->num[0], "400..10000", LIVE};
+    r->row[1] = (CfgMeta){"HDR_GAME_NITS", r->num[1], "80..500", LIVE};
+    r->row[2] = (CfgMeta){"HDR_UI_NITS", r->num[1], "80..500", LIVE};
+    __atomic_store_n(&hdr_rows, r, __ATOMIC_RELEASE);
+    __atomic_add_fetch(&version, 1, __ATOMIC_ACQ_REL);
+}
+
 const CfgMeta *cfg_meta_at(int i) {
     if (i < 0 || (size_t)i >= sizeof metas / sizeof *metas) return NULL;
+    const HdrRows *hr = __atomic_load_n(&hdr_rows, __ATOMIC_ACQUIRE);
+    for (int k = 0; hr && k < 3; k++)
+        if (!strcmp(metas[i].key, hr->row[k].key)) return &hr->row[k];
+    // Bananza's shaders are changed for it when they are made (gfx_spirv.c hdr_shoulder)
+    static const CfgMeta dkb_hdr_native = {"HDR_NATIVE", "0", "0|1", RESTART};
+    static const CfgMeta raiders_hdr_native = {"HDR_NATIVE", "1", "0|1", LIVE};
+    if (!strcmp(metas[i].key, "HDR_NATIVE") && !strcmp(rt_game_target, "dkb458752")) return &dkb_hdr_native;
+    if (!strcmp(metas[i].key, "HDR_NATIVE") && !strcmp(rt_game_target, "raiders")) return &raiders_hdr_native;
     static const CfgMeta raiders_limit = {"FPS_LIMIT", "display",
         "30|40|45|60|90|120|144|165|180|240|360|display|unlimited", LIVE};
     if (!strcmp(metas[i].key, "FPS_LIMIT") && !strcmp(rt_game_target, "raiders")) return &raiders_limit;

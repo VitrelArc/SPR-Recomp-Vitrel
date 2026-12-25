@@ -3912,7 +3912,8 @@ static int raiders_upscale(VkExec *ex) {
     const VkTexImage *t = vk_texture_by_id_locked(&ex->tex_pool, NVN_HANDLE_TEX(hd), &vd, &hvd);
     VkImageView sv = VK_NULL_HANDLE, tv = VK_NULL_HANDLE;
     uint32_t sw = 0, sh = 0, tw = 0, th = 0;
-    if (s && t && t->format == VK_FORMAT_A2B10G10R10_UNORM_PACK32) {
+    // RGB10A2 in SDR, R11G11B10F in the game's HDR mode (hdr_native)
+    if (s && t && (t->format == VK_FORMAT_A2B10G10R10_UNORM_PACK32 || t->format == VK_FORMAT_B10G11R11_UFLOAT_PACK32)) {
         sv = get_view(ex, s, &vs, hvs, 2, 0);   // type 2: a 2D texture (res_view_type)
         tv = get_view(ex, t, &vd, hvd, 2, 1);
         if (tv) vk_texture_storage_bound_locked(t);

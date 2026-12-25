@@ -2,7 +2,8 @@
 // game's, from their motion, shown first, then the game's own frame half an interval later. A C rewrite of Hookshot's
 // gpu/vk/vk_framegen.cpp (https://github.com/NotRexed/Hookshot @ fab8cb37641714bd839ae83c2a7bc582bedc4d70, GPL-3.0) with
 // its shaders runtime/shaders/fg_*.comp:
-//   1. the crop of the window texture is copied into an RGBA8 history image (the game draws over its texture next frame)
+//   1. the crop of the window texture is copied into a history image (the game draws over its texture next frame), RGBA8,
+//      or RGB10A2 for the PQ picture of the game's own HDR mode, whose steps are even to the eye as sRGB's are
 //      and reduced to quarter-size luma;
 //   2. block matching of the luma against the frame before: a vector per 16x16 pixels within +-32 pixels, then a 3x3 median;
 //   3. the frame at t = 0.5 blends the last frame moved back and the new one forward along the vectors.
@@ -36,7 +37,8 @@
 #include "platform/platform.h"
 #include "ui/menu.h"   // gfx_window_present_mode
 
-#define HIST_FMT VK_FORMAT_R8G8B8A8_UNORM
+#define SDR_FMT VK_FORMAT_R8G8B8A8_UNORM
+#define HDR_FMT VK_FORMAT_A2B10G10R10_UNORM_PACK32   // Rec. 2020 PQ
 
 typedef struct {
     VkImage img;
@@ -63,6 +65,8 @@ static struct {
     VkFence fence;
     Image hist[2], luma_img[2], flow_img[2], made;
     uint32_t w, h;        // the crop size the images were made for; 0 = none
+    VkFormat fmt;         // of hist and made: SDR_FMT or HDR_FMT
+    int hdr_ok;           // HDR_FMT's features: 0 not looked at, 1 enough, -1 not
     VkFormat fmt_ok;      // the last window texture format found to have BLIT_SRC
     VkFormat fmt_bad;     // the last one found without it
     int cur;              // the history image the next frame is copied into; the other holds the frame before
@@ -226,6 +230,20 @@ static int fail(VkCtx *c, const char *what) {
     return 0;
 }
 
+#define PICTURE_NEEDS (VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | \
+                       VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT | VK_FORMAT_FEATURE_BLIT_SRC_BIT | \
+                       VK_FORMAT_FEATURE_BLIT_DST_BIT)
+
+// Whether made frames can be had in the format of the game's HDR picture.
+static int hdr_images(VkCtx *c) {
+    if (!S.hdr_ok) {
+        VkFormatProperties fp;
+        vkGetPhysicalDeviceFormatProperties(c->phys, HDR_FMT, &fp);
+        S.hdr_ok = (fp.optimalTilingFeatures & PICTURE_NEEDS) == PICTURE_NEEDS ? 1 : -1;
+    }
+    return S.hdr_ok > 0;
+}
+
 static int init(VkCtx *c) {
     S.tried = 1;
     S.push = (PFN_vkCmdPushDescriptorSetKHR)vkGetDeviceProcAddr(c->device, "vkCmdPushDescriptorSetKHR");
@@ -234,9 +252,7 @@ static int init(VkCtx *c) {
     const struct { VkFormat f; VkFormatFeatureFlags need; } fmts[] = {
         {VK_FORMAT_R16_SFLOAT, VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT},
         {VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT},
-        {HIST_FMT, VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
-                       VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT | VK_FORMAT_FEATURE_BLIT_SRC_BIT |
-                       VK_FORMAT_FEATURE_BLIT_DST_BIT},
+        {SDR_FMT, PICTURE_NEEDS},
     };
     for (size_t i = 0; i < sizeof fmts / sizeof *fmts; i++) {
         VkFormatProperties fp;
@@ -290,10 +306,10 @@ static int init(VkCtx *c) {
     return 1;
 }
 
-// Images for a w x h crop. A new size waits for the device (the earlier jobs' images may still be read) and starts the
-// history again.
-static int ensure_images(VkCtx *c, uint32_t w, uint32_t h) {
-    if (S.w == w && S.h == h) return 1;
+// Images for a w x h crop in fmt. A new size or format waits for the device (the earlier jobs' images may still be read)
+// and starts the history again.
+static int ensure_images(VkCtx *c, uint32_t w, uint32_t h, VkFormat fmt) {
+    if (S.w == w && S.h == h && S.fmt == fmt) return 1;
     if (S.w) {   // earlier jobs' images may still be read; the first allocation has nothing to wait for
         vk_queue_lock();   // vkDeviceWaitIdle needs every queue left alone
         vkDeviceWaitIdle(c->device);
@@ -302,10 +318,10 @@ static int ensure_images(VkCtx *c, uint32_t w, uint32_t h) {
     free_images(c);
     uint32_t qw = (w + 3) / 4, qh = (h + 3) / 4, cw = (qw + 3) / 4, ch = (qh + 3) / 4;
     const VkImageUsageFlags work = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
-    int ok = make_image(c, &S.made, HIST_FMT, w, h, work | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
+    int ok = make_image(c, &S.made, fmt, w, h, work | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
     for (int i = 0; i < 2 && ok; i++)
-        ok = make_image(c, &S.hist[i], HIST_FMT, w, h, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
-                                                          VK_IMAGE_USAGE_TRANSFER_SRC_BIT) &&
+        ok = make_image(c, &S.hist[i], fmt, w, h, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
+                                                     VK_IMAGE_USAGE_TRANSFER_SRC_BIT) &&
              make_image(c, &S.luma_img[i], VK_FORMAT_R16_SFLOAT, qw, qh, work) &&
              make_image(c, &S.flow_img[i], VK_FORMAT_R16G16B16A16_SFLOAT, cw, ch, work);
     if (!ok) {
@@ -313,8 +329,8 @@ static int ensure_images(VkCtx *c, uint32_t w, uint32_t h) {
         snprintf(msg, sizeof msg, "images %ux%u not made", w, h);
         return fail(c, msg);
     }
-    S.w = w, S.h = h, S.fresh = 1;
-    rt_log("fg: frame generation 2x on (experimental): made at %ux%u, history RGBA8", w, h);
+    S.w = w, S.h = h, S.fmt = fmt, S.fresh = 1;
+    rt_log("fg: frame generation 2x on (experimental): made at %ux%u, history %s", w, h, fmt == HDR_FMT ? "RGB10A2 (HDR)" : "RGBA8");
     return 1;
 }
 
@@ -390,11 +406,11 @@ static int record_fsr(VkCommandBuffer cb, const VkFrameInputs *in, int v, int64_
         S.fsr_v = 0;
         return 0;
     }
-    int hud = vk_ffx_hudless_ok(in, S.w, S.h);
+    int hud = vk_ffx_hudless_ok(in, S.w, S.h, S.fmt);
     if (!hud && in->hudless.image && !(S.said & SAY_HUD)) {
         S.said |= SAY_HUD;
-        rt_log("fg: the picture before the HUD is %ux%u, the shown one %ux%u: FSR goes without it", in->hudless.w, in->hudless.h,
-               S.w, S.h);
+        rt_log("fg: the picture before the HUD is %ux%u format %d, the shown one %ux%u format %d: FSR goes without it",
+               in->hudless.w, in->hudless.h, (int)in->hudless.format, S.w, S.h, (int)S.fmt);
     }
     // a switch between with and without the picture before the HUD breaks the history too: it would hold the other kind
     int follows = S.fsr_v == v && S.have_prev && !hitch && !in->reset && S.fsr_frame + 1 == in->frame && S.fsr_hud == hud;
@@ -429,7 +445,7 @@ static int record(VkImage src, VkFormat fmt, int w, int h, const int crop[4], ui
     if (cx + cw > w) cw = w - cx;
     if (cy + ch > h) ch = h - cy;
     if (cw <= 0 || ch <= 0) return 0;
-    // Where no frames are made (one log line each): the HDR picture (PQ code values: not for a blend); TotK, whose
+    // Where no frames are made (one log line each): the game's HDR picture on a GPU without its format; TotK, whose
     // back-edge pacing (vk_backend.c present_hold) the paced show replaces; window textures that are not 8-bit UNORM; and
     // FIFO (vsync, and the relaxed FIFO vk_present.c gives in place of a missing mailbox) on a display under
     // FG_FIFO_ROOM times the game's rate, where the two acquires and presents of a job would block the present thread and
@@ -439,9 +455,10 @@ static int record(VkImage src, VkFormat fmt, int w, int h, const int crop[4], ui
     int64_t gap = S.last_at ? (int64_t)(now - S.last_at) : 0;
     int hitch = S.last_at && fg_pace_hitch(gap);
     int skip = 0;
-    if (fmt == VK_FORMAT_A2B10G10R10_UNORM_PACK32 && hdr_native_on()) skip = 1, say(SAY_HDR, "fg: native HDR picture: no made frames", 0);
+    const int hdr = hdr_native_picture(fmt);
+    if (hdr && !hdr_images(c)) skip = 1, say(SAY_HDR, "fg: this GPU cannot write the HDR picture's format: no made frames", 0);
     else if (rt_game_version != 0) skip = 1, say(SAY_GAME, "fg: not Bananza: no made frames", 0);
-    else if (fmt != VK_FORMAT_R8G8B8A8_UNORM && fmt != VK_FORMAT_B8G8R8A8_UNORM)
+    else if (!hdr && fmt != VK_FORMAT_R8G8B8A8_UNORM && fmt != VK_FORMAT_B8G8R8A8_UNORM)
         skip = 1, say(SAY_FMT, "fg: window texture format %d is not 8-bit UNORM: no made frames", (int)fmt);
     else if (!*mode) skip = 1;   // no swapchain yet
     else if (!strcmp(mode, "fifo")) {
@@ -484,7 +501,7 @@ static int record(VkImage src, VkFormat fmt, int w, int h, const int crop[4], ui
     if (gap && !hitch) S.interval = fg_pace_interval(S.interval, gap);
     if (S.w && ((uint32_t)cw != S.w || (uint32_t)ch != S.h)) S.crop++;
     if (hitch) S.hitch++;
-    if (!ensure_images(c, (uint32_t)cw, (uint32_t)ch)) return 0;
+    if (!ensure_images(c, (uint32_t)cw, (uint32_t)ch, hdr ? HDR_FMT : SDR_FMT)) return 0;
     int blend = S.have_prev && !hitch;   // ensure_images cleared have_prev on a new size
     int tearing = !strcmp(mode, "immediate");
     int over = blend && fg_pace_over_refresh(S.interval, gfx_window_refresh_hz(), tearing);
@@ -499,9 +516,11 @@ static int record(VkImage src, VkFormat fmt, int w, int h, const int crop[4], ui
     VkFrameInputs in;
     int have_in = 0, fsr = 0;
     if (want > 2) {
-        int never;
+        // The game shows a few SDR frames before it switches to its HDR mode: no set-up for them, FSR 4 would keep its memory
+        const int soon_hdr = !hdr && hdr_native_on() && gfx_window_hdr10();
+        int never = 0;
         have_in = S.asked && vk_frame_inputs_take(frame, &in);
-        fsr = vk_ffx_open(c, want, S.w, S.h, have_in ? in.depth.w : 0, have_in ? in.depth.h : 0, &never);
+        fsr = soon_hdr ? 0 : vk_ffx_open(c, want, S.w, S.h, S.fmt, have_in ? in.depth.w : 0, have_in ? in.depth.h : 0, &never);
         ask_inputs(!never);
     }
     VkCommandBufferBeginInfo bi = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
@@ -576,17 +595,18 @@ void vk_fg_show(int (*pending)(void), uint64_t frame) {
     VkImage made = S.made.img, real = S.hist[S.shown].img;
     int w = (int)S.w, h = (int)S.h, by = S.by;
     int64_t interval = S.interval;
+    VkFormat fmt = S.fmt;
     plat_mutex_unlock(&fgl);
     if (!made || !real) return;   // released meanwhile
     uint64_t t0 = kern_now_ns();
-    vk_present_image(made, VK_IMAGE_LAYOUT_GENERAL, HIST_FMT, w, h, NULL);
+    vk_present_image(made, VK_IMAGE_LAYOUT_GENERAL, fmt, w, h, NULL);
     uint64_t made_at = kern_now_ns();
     __atomic_add_fetch(&made_total, 1, __ATOMIC_RELAXED);
     __atomic_store_n(&last_made_ns, made_at, __ATOMIC_RELAXED);
     if (by > 2) __atomic_store_n(&last_fsr_v, by, __ATOMIC_RELAXED), __atomic_store_n(&last_fsr_ns, made_at, __ATOMIC_RELEASE);
     if (frame) vk_thumbs_frame(frame);   // the thumbnail and the dump name the game's frame, not the made one
     uint64_t b0 = kern_now_ns();
-    vk_present_blit(real, VK_IMAGE_LAYOUT_GENERAL, HIST_FMT, w, h, NULL);
+    vk_present_blit(real, VK_IMAGE_LAYOUT_GENERAL, fmt, w, h, NULL);
     uint64_t b1 = kern_now_ns();
     // the game's frame goes out half an interval after the made one, or at once when a newer job waits: the present
     // thread must not hold it back (vk_backend.c present_hold)

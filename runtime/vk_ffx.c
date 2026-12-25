@@ -16,6 +16,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "cfg.h"
 #include "host.h"
 #include "platform/platform.h"
 
@@ -35,6 +36,7 @@ typedef struct {
     ffxContext ctx;
     int ready;
     uint32_t w, h, rw, rh;   // the picture's size, the largest render size
+    int hdr;                 // the picture is PQ in RGB10A2, not sRGB in RGBA8
     uint64_t frame;          // of the last vk_ffx_record
     struct ffxCreateContextDescFrameGeneration desc;
     struct ffxCreateContextDescFrameGenerationVersion ver;
@@ -57,7 +59,7 @@ static struct {
     PlatThread *thread;
     volatile int32_t busy;
     VkCtx *c;
-    int want;
+    int want, hdr;
     uint32_t w, h, rw, rh;
 } F;
 enum { SAY_NO4 = 1, SAY_NONE = 2, SAY_FULL = 4 };
@@ -121,9 +123,11 @@ static int load(void) {
 
 static int pick(int want) { return want == 4 && F.id[4] ? 4 : F.id[3] ? 3 : 0; }
 
-static int fits(const Context *x, uint32_t w, uint32_t h, uint32_t rw, uint32_t rh) {
-    return x->ready && x->w == w && x->h == h && x->rw >= rw && x->rh >= rh;
+static int fits(const Context *x, uint32_t w, uint32_t h, int hdr, uint32_t rw, uint32_t rh) {
+    return x->ready && x->w == w && x->h == h && x->hdr == hdr && x->rw >= rw && x->rh >= rh;
 }
+
+static uint32_t surface(int hdr) { return hdr ? FFX_API_SURFACE_FORMAT_R10G10B10A2_UNORM : FFX_API_SURFACE_FORMAT_R8G8B8A8_UNORM; }
 
 static void worker(void *arg) {
     (void)arg;
@@ -133,10 +137,11 @@ static void worker(void *arg) {
     for (int i = 0; v == 4 && i < FSR4_MAX && !x; i++)
         if (!F.v4[i].ctx) x = &F.v4[i];
     if (x && !x->ctx) {
-        *x = (Context){.w = F.w, .h = F.h, .rw = F.rw, .rh = F.rh};
+        *x = (Context){.w = F.w, .h = F.h, .rw = F.rw, .rh = F.rh, .hdr = F.hdr};
         x->desc = (struct ffxCreateContextDescFrameGeneration){
             .header = {FFX_API_CREATE_CONTEXT_DESC_TYPE_FRAMEGENERATION, &x->ver.header}, .displaySize = {F.w, F.h},
-            .maxRenderSize = {F.rw, F.rh}, .backBufferFormat = FFX_API_SURFACE_FORMAT_R8G8B8A8_UNORM};
+            .flags = F.hdr ? FFX_FRAMEGENERATION_ENABLE_HIGH_DYNAMIC_RANGE : 0,
+            .maxRenderSize = {F.rw, F.rh}, .backBufferFormat = surface(F.hdr)};
         x->ver = (struct ffxCreateContextDescFrameGenerationVersion){
             .header = {FFX_API_CREATE_CONTEXT_DESC_TYPE_FRAMEGENERATION_VERSION, &x->vk.header},
             .version = FFX_FRAMEGENERATION_VERSION};
@@ -147,7 +152,7 @@ static void worker(void *arg) {
         ffxReturnCode_t r = F.create(&x->ctx, &x->desc.header, NULL);
         if (r == FFX_API_RETURN_OK) {
             x->ready = 1;
-            rt_log("fg: fsr: FSR %s ready at %ux%u (%.1f s)", F.name[v], x->w, x->h, (double)(plat_now_ns() - t0) / 1e9);
+            rt_log("fg: fsr: FSR %s ready at %ux%u%s (%.1f s)", F.name[v], x->w, x->h, x->hdr ? " HDR" : "", (double)(plat_now_ns() - t0) / 1e9);
         } else {
             rt_log("fg: fsr: FSR %s could not be set up at %ux%u (%u): off for this session", F.name[v], x->w, x->h, (unsigned)r);
             x->ctx = NULL;
@@ -180,7 +185,8 @@ static int use(Context *x, int v) {
     return v;
 }
 
-int vk_ffx_open(VkCtx *c, int want, uint32_t w, uint32_t h, uint32_t rw, uint32_t rh, int *never) {
+int vk_ffx_open(VkCtx *c, int want, uint32_t w, uint32_t h, VkFormat fmt, uint32_t rw, uint32_t rh, int *never) {
+    const int hdr = fmt == VK_FORMAT_A2B10G10R10_UNORM_PACK32;
     *never = 0;
     F.cur = NULL, F.cur_v = 0;
     if (busy()) return 0;
@@ -194,14 +200,14 @@ int vk_ffx_open(VkCtx *c, int want, uint32_t w, uint32_t h, uint32_t rw, uint32_
     if (v == 4) {
         int free4 = 0;
         for (int i = 0; i < FSR4_MAX; i++) {
-            if (fits(&F.v4[i], w, h, rw, rh)) {
+            if (fits(&F.v4[i], w, h, hdr, rw, rh)) {
                 drop3(c, 0);
                 return use(&F.v4[i], 4);
             }
             free4 |= !F.v4[i].ctx;
         }
         if (!free4) {
-            if (!(F.said & SAY_FULL)) F.said |= SAY_FULL, rt_log("fg: fsr: %d picture sizes with FSR 4 so far: FSR 3 for further ones", FSR4_MAX);
+            if (!(F.said & SAY_FULL)) F.said |= SAY_FULL, rt_log("fg: fsr: %d picture sizes or formats with FSR 4 so far: FSR 3 for further ones", FSR4_MAX);
             v = want = F.id[3] ? 3 : 0;
         }
     }
@@ -211,9 +217,9 @@ int vk_ffx_open(VkCtx *c, int want, uint32_t w, uint32_t h, uint32_t rw, uint32_
         *never = 1;
         return 0;
     }
-    if (v == 3 && fits(&F.v3, w, h, rw, rh)) return use(&F.v3, 3);
-    drop3(c, 0);   // another size, or version 4 takes its place
-    F.c = c, F.want = want, F.w = w, F.h = h, F.rw = rw, F.rh = rh;
+    if (v == 3 && fits(&F.v3, w, h, hdr, rw, rh)) return use(&F.v3, 3);
+    drop3(c, 0);   // another size or format, or version 4 takes its place
+    F.c = c, F.want = want, F.w = w, F.h = h, F.rw = rw, F.rh = rh, F.hdr = hdr;
     F.busy = 1;
     F.thread = plat_thread_new(worker, NULL, "fsr setup");
     if (!F.thread) F.busy = 0, F.loaded = -1, F.id[3] = F.id[4] = 0;
@@ -230,13 +236,13 @@ static struct FfxApiResource resource(VkImage img, uint32_t format, uint32_t w, 
 int vk_ffx_record(VkCommandBuffer cb, const VkFrameInputs *in, VkImage color, VkImage made, float ms, int reset) {
     Context *x = F.cur;
     if (!x) return 0;
-    const uint32_t ro = FFX_API_RESOURCE_USAGE_READ_ONLY, rgba = FFX_API_SURFACE_FORMAT_R8G8B8A8_UNORM;
+    const uint32_t ro = FFX_API_RESOURCE_USAGE_READ_ONLY, rgba = surface(x->hdr);
     const struct FfxApiRect2D all = {0, 0, (int32_t)x->w, (int32_t)x->h};
     const uint64_t frame = ++x->frame;
     struct ffxConfigureDescFrameGeneration cfg = {
         .header.type = FFX_API_CONFIGURE_DESC_TYPE_FRAMEGENERATION, .frameGenerationEnabled = true,
         .flags = FFX_FRAMEGENERATION_FLAG_NO_SWAPCHAIN_CONTEXT_NOTIFY, .generationRect = all, .frameID = frame};
-    if (vk_ffx_hudless_ok(in, x->w, x->h)) cfg.HUDLessColor = resource(in->hudless.image, rgba, x->w, x->h, ro);
+    if (vk_ffx_hudless_ok(in, x->w, x->h, x->hdr ? VK_FORMAT_A2B10G10R10_UNORM_PACK32 : VK_FORMAT_R8G8B8A8_UNORM)) cfg.HUDLessColor = resource(in->hudless.image, rgba, x->w, x->h, ro);
     struct ffxDispatchDescFrameGenerationPrepareV2 prep = {
         .header.type = FFX_API_DISPATCH_DESC_TYPE_FRAMEGENERATION_PREPARE_V2, .frameID = frame,
         .flags = FFX_FRAMEGENERATION_FLAG_NO_SWAPCHAIN_CONTEXT_NOTIFY, .commandList = cb,
@@ -253,7 +259,8 @@ int vk_ffx_record(VkCommandBuffer cb, const VkFrameInputs *in, VkImage color, Vk
         .header.type = FFX_API_DISPATCH_DESC_TYPE_FRAMEGENERATION, .commandList = cb,
         .presentColor = resource(color, rgba, x->w, x->h, ro),
         .outputs = {resource(made, rgba, x->w, x->h, FFX_API_RESOURCE_USAGE_UAV)}, .numGeneratedFrames = 1, .reset = reset != 0,
-        .backbufferTransferFunction = FFX_API_BACKBUFFER_TRANSFER_FUNCTION_SRGB, .minMaxLuminance = {0, 200},
+        .backbufferTransferFunction = x->hdr ? FFX_API_BACKBUFFER_TRANSFER_FUNCTION_PQ : FFX_API_BACKBUFFER_TRANSFER_FUNCTION_SRGB,
+        .minMaxLuminance = {0, x->hdr ? (float)cfg_double("TOTK_HDR_PEAK_NITS") : 200},
         .generationRect = all, .frameID = frame};
     const char *what = "configure";
     ffxReturnCode_t r = F.configure(&x->ctx, &cfg.header);
@@ -284,9 +291,9 @@ void vk_ffx_release(VkCtx *c) {
 
 #else   // AMD ships the DLLs for Windows only
 
-int vk_ffx_open(VkCtx *c, int want, uint32_t w, uint32_t h, uint32_t rw, uint32_t rh, int *never) {
+int vk_ffx_open(VkCtx *c, int want, uint32_t w, uint32_t h, VkFormat fmt, uint32_t rw, uint32_t rh, int *never) {
     static int said;
-    (void)c, (void)want, (void)w, (void)h, (void)rw, (void)rh;
+    (void)c, (void)want, (void)w, (void)h, (void)fmt, (void)rw, (void)rh;
     if (!said) said = 1, rt_log("fg: fsr: only on Windows: the built-in 2x makes the frames instead");
     *never = 1;
     return 0;

@@ -159,7 +159,7 @@
 # Frame generation (experimental, Donkey Kong Bananza and Splatoon Raiders): off (the default), 2x, fsr3 or fsr4. At 2x a frame is made between each two of the game's, from their
 # motion, and shown first, then the game's own frame half a frame later, so a game at 30 fps is shown at 60. The menu
 # overlay is drawn on every shown frame and is never interpolated. No frame is made after a gap of over 100 ms, when the
-# picture's size changes, for the game's own HDR picture, when the display's refresh is below the doubled rate (with
+# picture's size changes, when the display's refresh is below the doubled rate (with
 # vk_present = immediate: below the game's own rate), or with vk_present = fifo when it is below 2.1 times the game's
 # rate. Changes while the game runs take effect at once.
 # fsr3 and fsr4 (Splatoon Raiders only) let AMD's FSR make the frames instead. They need two files of AMD's in the folder
@@ -192,17 +192,18 @@
 # pass: highlights above a knee are stretched towards hdr_peak_nits (your display's peak) with their hue kept;
 # hdr_game_nits is the picture's white (paper white, 203 is the HDR reference; the game's HUD follows it) and
 # hdr_ui_nits the in-game menu's white.
-# hdr is read at start, the nits at once.
+# All four apply at once. On Windows the display's own peak and the system's SDR brightness replace the defaults below
+# while HDR is on.
 # hdr = 0
 # hdr_peak_nits = 1000
 # hdr_game_nits = 203
 # hdr_ui_nits = 203
-# Bananza 3.2.0 only (untested on 1.0.0, where it stays off), read at start: with hdr = 1,
+# Bananza 3.2.0 (untested on 1.0.0, where it stays off; read at start) and Splatoon Raiders (at once): with hdr = 1,
 # hdr_native = 1 lets the game make its own HDR10 picture (the console's HDR mode) instead of lifting the SDR one, while
 # the swapchain is HDR10; hdr_peak_nits and hdr_game_nits are what it is told the display has. The game caps its peak
-# at 1400 nits, so a higher hdr_peak_nits changes nothing there; the display is told the game's peak. Its highlights
-# reach that peak (the game's own curve stops at about 1.36 times hdr_game_nits). FSR, SMAA and the colour adjustment
-# are off with hdr_native.
+# at 1400 nits (Raiders at 3.5 times hdr_game_nits), so a higher hdr_peak_nits changes nothing there; the display is
+# told the game's peak. Its highlights reach that peak (Bananza's own curve stops at about 1.36 times hdr_game_nits). FSR and SMAA are off with hdr_native.
+# Default: 1 on Raiders, 0 on Bananza.
 # hdr_native = 0
 
 [language]

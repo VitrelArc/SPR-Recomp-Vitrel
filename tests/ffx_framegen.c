@@ -4,10 +4,10 @@
 // puts AMD's DLLs into the folder "fsr" next to it.
 //
 //   ffx_framegen [--size W H] [--render W H] [--only 3|4] [--no-validation] [--spoil sign|motion|depth|camera]
-//                [--time] [--destroy4] [--expect-none]
+//                [--time] [--hdr] [--destroy4] [--expect-none]
 //
 // --spoil gives a wrong input on purpose, to see what it does. --time: 200 more frames, for the GPU time without
-// validation. --destroy4 destroys the FSR 4 context, which vk_ffx.c never does: it can crash with 0xC0000374 (see there).
+// validation. --hdr: the picture as the game's own HDR mode gives it, PQ in RGB10A2. --destroy4 destroys the FSR 4 context, which vk_ffx.c never does: it can crash with 0xC0000374 (see there).
 // --expect-none: no DLLs next to the program, nothing may be offered.
 #define VK_REC_IMPL   // the plain vkCmd* calls: there is no recorder thread here (vk_rec.h)
 #include "vk_ffx.c"
@@ -26,6 +26,7 @@ void rt_log(const char *fmt, ...) {
     va_end(a);
     putchar('\n');
 }
+double cfg_double(const char *name) { (void)name; return 1000; }   // TOTK_HDR_PEAK_NITS
 void vk_queue_lock(void) {}
 void vk_queue_unlock(void) {}
 struct PlatThread { HANDLE h; PlatThreadFn fn; void *arg; };
@@ -349,9 +350,23 @@ static VkCommandBuffer cb;
 static VkQueryPool stamps;
 static double gpu_ms, cpu_ms;   // of the last frame
 
+// With --hdr the drawn picture is taken as PQ code values in RGB10A2, white at 0.75 (about 1000 nits): there, and back.
+static VkFormat fmt = VK_FORMAT_R8G8B8A8_UNORM;
+static void repack(uint8_t *map, int to_hdr) {
+    if (fmt == VK_FORMAT_R8G8B8A8_UNORM) return;
+    uint32_t *p = (uint32_t *)map;
+    for (size_t i = 0; i < (size_t)W * H; i++) {
+        uint32_t v = p[i], o = to_hdr ? 3u << 30 : 0xffu << 24;
+        for (int c = 0; c < 3; c++)
+            if (to_hdr) o |= (uint32_t)((v >> (8 * c) & 255) / 255.0 * 0.75 * 1023 + 0.5) << (10 * c);
+            else o |= (uint32_t)(fmin((v >> (10 * c) & 1023) / 1023.0 / 0.75, 1) * 255 + 0.5) << (8 * c);
+        p[i] = o;
+    }
+}
+
 // One frame at time t. drawn 1: the images hold it already.
 static void frame(double t, Img *im, int hudless, int reset, int drawn) {
-    if (!drawn) draw(t, im);
+    if (!drawn) draw(t, im), repack(im[COLOR].map, 1), repack(im[HUDLESS].map, 1);
     VkCommandBufferBeginInfo bi = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
     CK(vkBeginCommandBuffer(cb, &bi));
     vkCmdResetQueryPool(cb, stamps, 0, 2);
@@ -369,7 +384,7 @@ static void frame(double t, Img *im, int hudless, int reset, int drawn) {
                         .motion = {.image = im[MOTION].img, .format = VK_FORMAT_R16G16_SFLOAT, .w = im[MOTION].w, .h = im[MOTION].h},
                         .pos = {(float)(CAM_DX * t * (!strcmp(spoil, "camera") ? -1 : 1)), 0, 0},
                         .right = {1, 0, 0}, .up = {0, 1, 0}, .forward = {0, 0, -1}, .near_z = Z_NEAR, .far_z = Z_FAR, .fov_y = (float)FOV_Y};
-    if (hudless) in.hudless = (VkInputImage){.image = im[HUDLESS].img, .format = VK_FORMAT_R8G8B8A8_UNORM, .w = W, .h = H};
+    if (hudless) in.hudless = (VkInputImage){.image = im[HUDLESS].img, .format = fmt, .w = W, .h = H};
     vkCmdWriteTimestamp2(cb, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, stamps, 0);
     uint64_t t0 = plat_now_ns();
     if (!vk_ffx_record(cb, &in, im[COLOR].img, im[MADE].img, 16.6f, reset)) printf("FAIL: not recorded\n"), exit(1);
@@ -382,6 +397,7 @@ static void frame(double t, Img *im, int hudless, int reset, int drawn) {
     VkSubmitInfo si = {.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &cb};
     CK(vkQueueSubmit(queue, 1, &si, VK_NULL_HANDLE));
     CK(vkQueueWaitIdle(queue));
+    if (!drawn) repack(im[MADE].map, 0);
     uint64_t ts[2];
     CK(vkGetQueryPoolResults(dev, stamps, 0, 2, sizeof ts, ts, 8, VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT));
     gpu_ms = (double)(ts[1] - ts[0]) * ts_period / 1e6;
@@ -391,7 +407,7 @@ static void frame(double t, Img *im, int hudless, int reset, int drawn) {
 static int open_wait(VkCtx *c, int v, uint32_t rw, uint32_t rh) {
     int never = 0, got = 0;
     for (int i = 0; i < 6000 && !got && !never; i++)
-        if (!(got = vk_ffx_open(c, v, W, H, rw, rh, &never))) Sleep(10);
+        if (!(got = vk_ffx_open(c, v, W, H, fmt, rw, rh, &never))) Sleep(10);
     return got;
 }
 
@@ -406,6 +422,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--only") && i + 1 < argc) only = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--spoil") && i + 1 < argc) spoil = argv[++i];
         else if (!strcmp(argv[i], "--time")) timing = 1;
+        else if (!strcmp(argv[i], "--hdr")) fmt = VK_FORMAT_A2B10G10R10_UNORM_PACK32;
         else if (!strcmp(argv[i], "--destroy4")) destroy4 = 1;
         else if (!strcmp(argv[i], "--expect-none")) none = 1;
         else return printf("unknown option %s\n", argv[i]), 2;
@@ -414,7 +431,7 @@ int main(int argc, char **argv) {
     if (!make_device()) return printf("SKIP: no discrete GPU\n"), 77;
     VkCtx c = {.instance = inst, .phys = phys, .device = dev, .gfx_family = fam, .gfx_queue = queue};
     if (none) {
-        check(!open_wait(&c, 4, 0, 0) && !vk_ffx_open(&c, 4, W, H, 0, 0, &never) && never, "a version was offered without the DLLs");
+        check(!open_wait(&c, 4, 0, 0) && !vk_ffx_open(&c, 4, W, H, fmt, 0, 0, &never) && never, "a version was offered without the DLLs");
         vk_ffx_release(&c);
         vkDestroyDevice(dev, NULL);
         return failures ? 1 : (printf("ok: nothing offered\n"), 0);
@@ -427,9 +444,9 @@ int main(int argc, char **argv) {
     VkQueryPoolCreateInfo qi = {.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, .queryType = VK_QUERY_TYPE_TIMESTAMP, .queryCount = 2};
     CK(vkCreateQueryPool(dev, &qi, NULL, &stamps));
     Img im[IMAGES], small[IMAGES];
-    im[COLOR] = make_img(VK_FORMAT_R8G8B8A8_UNORM, W, H, 0);
-    im[HUDLESS] = make_img(VK_FORMAT_R8G8B8A8_UNORM, W, H, 0);
-    im[MADE] = make_img(VK_FORMAT_R8G8B8A8_UNORM, W, H, 1);
+    im[COLOR] = make_img(fmt, W, H, 0);
+    im[HUDLESS] = make_img(fmt, W, H, 0);
+    im[MADE] = make_img(fmt, W, H, 1);
     im[DEPTH] = make_img(VK_FORMAT_R32_SFLOAT, rw, rh, 1);
     im[MOTION] = make_img(VK_FORMAT_R16G16_SFLOAT, rw, rh, 1);
     // the scene at another render size, as while the game loads one
@@ -455,7 +472,7 @@ int main(int argc, char **argv) {
         }
         printf(" a cut, the second frame after it, with a 1024x576 scene:\n");
         frame(20, small, 1, 1, 0), frame(21, small, 1, 0, 0), judge(im[MADE].map, 21, v, 1);
-        check(vk_ffx_open(&c, v, W, H, 1024, 576, &never) == v, "a smaller scene asked for a new context");
+        check(vk_ffx_open(&c, v, W, H, fmt, 1024, 576, &never) == v, "a smaller scene asked for a new context");
         if (timing) {
             double g = 0, r = 0;
             frame(22, im, 1, 1, 0);
@@ -480,7 +497,7 @@ int main(int argc, char **argv) {
         for (int i = 1; i <= FSR4_MAX; i++)
             W = w0 - 256 * (uint32_t)i, H = h0 - 144 * (uint32_t)i, check(open_wait(&c, 4, 0, 0) == (i < FSR4_MAX ? 4 : 3), "wrong version at another size");
         W = w0, H = h0;
-        check(vk_ffx_open(&c, 4, W, H, 0, 0, &never) == 4 && !F.v3.ctx, "the first size's context was not kept");
+        check(vk_ffx_open(&c, 4, W, H, fmt, 0, 0, &never) == 4 && !F.v3.ctx, "the first size's context was not kept");
     }
     vk_ffx_release(&c);
     for (int i = 0; i < IMAGES; i++) free_img(&im[i]);

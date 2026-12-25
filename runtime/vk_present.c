@@ -99,6 +99,19 @@ static void window_settings_live(void) {
     started = 1;
 }
 
+// A changed hdr rebuilds the swapchain. Off with the game's own HDR picture on screen (pq): the game is told SDR first
+// (ov_gfx.c hdr_answer) and the swapchain follows when its SDR picture comes, or after 60 frames.
+static void hdr_live(int pq) {
+    static int have = -1, waited;
+    int want = vk_hdr_wanted();
+    if (have < 0) have = want;
+    if (want == have) { waited = 0; return; }
+    if (!want && pq && ++waited < 60) return;
+    have = want, waited = 0;
+    rt_log("hdr: switched %s", want ? "on" : "off");
+    gfx_window_mark_dirty();
+}
+
 // ---- swapchain
 static const char *g_present_got = "";   // the TOTK_VK_PRESENT value of the mode the swapchain got; "" before one
 
@@ -496,6 +509,7 @@ static void present_image(VkImage src, VkImageLayout layout, VkFormat fmt, int w
     if (cx + cw > w) cw = w - cx;
     if (cy + ch > h) ch = h - cy;
     window_settings_live();
+    hdr_live(hdr_native_picture(fmt));
     // The menu overlay: laid out before recording (its first frame starts the ImGui back end and uploads the font)
     const char *menu_shot = NULL;
     MenuTarget mt = {c->instance, c->phys, c->device, c->gfx_family, c->gfx_queue,
@@ -526,11 +540,11 @@ static void present_image(VkImage src, VkImageLayout layout, VkFormat fmt, int w
     VkImage dst = g_sc_img[idx];
     // Native HDR (DKB_HDR_NATIVE, ov_gfx.c hdr_native_on): in its HDR mode the game writes Rec. 2020 PQ
     // code values into an A2B10G10R10 window texture, which is what an HDR10 swapchain takes, so the picture is blitted
-    // to it as it is. Colour adjustment, FSR and SMAA are skipped: they expect a display-referred SDR picture, and PQ is
-    // not one. The format alone does not say PQ (TotK presents through here too), hence the setting. The blit needs
-    // BLIT_DST on the swapchain's format, which Vulkan does not require of A2R10G10B10; without it the output falls back
+    // to it as it is. FSR and SMAA are skipped: they expect a display-referred SDR picture, and PQ is not one; the colour
+    // adjustment decodes it. The format alone does not say PQ (TotK presents through here too), hence
+    // hdr_native_picture. The blit needs BLIT_DST on the swapchain's format, which Vulkan does not require of A2R10G10B10; without it the output falls back
     // to SDR, the game is told so (gfx_window_hdr10) and switches back to its SDR picture.
-    int native_hdr = g_sc_hdr && hdr_native_on() && fmt == VK_FORMAT_A2B10G10R10_UNORM_PACK32;
+    int native_hdr = g_sc_hdr && hdr_native_picture(fmt);
     if (native_hdr && !(sfp.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_DST_BIT)) {
         static int logged;
         if (!logged) rt_log("hdr: swapchain format %d has no BLIT_DST for the game's HDR10 picture; falling back to SDR",
@@ -560,7 +574,7 @@ static void present_image(VkImage src, VkImageLayout layout, VkFormat fmt, int w
                      VK_ACCESS_2_TRANSFER_WRITE_BIT);
     }
     // Colour adjustment (TOTK_COLOR_*, vk_color.c): an adjusted copy of the crop takes the game image's place below
-    VkImage graded = general && !native_hdr ? vk_color_record(cb, slot, src, fmt, rect) : VK_NULL_HANDLE;
+    VkImage graded = general ? vk_color_record(cb, slot, src, fmt, rect, native_hdr) : VK_NULL_HANDLE;
     const int grect[4] = {0, 0, cw, ch};
     VkImage psrc = graded ? graded : src;
     VkFormat pfmt = graded ? VK_FORMAT_R16G16B16A16_SFLOAT : fmt;
@@ -724,11 +738,14 @@ void vk_present_boot(const GfxBootProgress *p) {
     vkBeginCommandBuffer(cb, &bi);
     VkImage dst = g_sc_img[idx];
     VkClearColorValue bg = {.float32 = {0.031f, 0.043f, 0.078f, 1.0f}};
+    if (g_sc_hdr) vk_hdr_ui_color(bg.float32);
     VkImageSubresourceRange all = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
     sync_barrier(cb, dst, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_TRANSFER_BIT, 0,
                  VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
     vkCmdClearColorImage(cb, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &bg, 1, &all);
-    MenuTarget mt = {c->instance, c->phys, c->device, c->gfx_family, c->gfx_queue, g_sc_fmt, g_sc_ext.width,
+    // On HDR10 the screen is drawn into the RGBA8 image of vk_hdr_ui_target, as the menu is in present_image
+    MenuTarget mt = {c->instance, c->phys, c->device, c->gfx_family, c->gfx_queue,
+                     g_sc_hdr ? VK_FORMAT_R8G8B8A8_UNORM : g_sc_fmt, g_sc_ext.width,
                      g_sc_ext.height, (int)g_sc_ext.width, (int)g_sc_ext.height, 0};
     MenuBootInfo b = {p->phase, p->done, p->total, p->elapsed_s};
     int overlay = g_sc_view[idx] && menu_boot_frame(&mt, &b);

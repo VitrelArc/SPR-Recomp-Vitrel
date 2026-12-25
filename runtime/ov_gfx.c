@@ -151,22 +151,43 @@ void hdr_trace_dump(const char *name, const void *p) {
     rt_log("hdr-trace: %s struct %p: %s", name, p, hex);
 }
 
-// ---- Switch 2 vi calls (Donkey Kong Bananza): the host presents SDR with a fixed swap interval and no VRR.
+// ---- Switch 2 vi calls (Donkey Kong Bananza, Splatoon Raiders): the host presents SDR with a fixed swap interval and no VRR.
 // DKB_HDR_NATIVE=1 (cfg HDR_NATIVE, docs/hdr-native-plan.md) reports an HDR display instead, so the game
 // switches to its own HDR output: the 3.2.0 display object (main+0x203728) stores the answer, the peak caps its content
 // luminance and the paper white scales its HUD and SDR content. vk_present.c present_image then copies the game's
 // HDR10 window texture onto the HDR10 swapchain. Only on 3.2.0 (dkb458752) with hdr = 1: 1.0.0 imports the same calls
-// by name, but its HDR mode has never been run, so it keeps the SDR answer.
+// by name, but its HDR mode has never been run, so it keeps the SDR answer. Splatoon Raiders asks the same way and answers
+// with the same window texture; it takes its highlights to 3.5 times the paper white by itself.
+static int hdr_known(void) {
+    static int known = -1;   // racing threads compute the same value
+    if (known < 0) known = !strcmp(rt_game_target, "dkb458752") ? 2 : !strcmp(rt_game_target, "raiders");
+    return known;
+}
+// Live on Raiders. Bananza's hdr_native is read at start: shaders are changed for it when they are made (gfx_spirv.c
+// hdr_shoulder).
 int hdr_native_on(void) {
-    static int on = -1;   // racing threads compute the same value
-    if (on < 0) {
-        int want = cfg_bool("TOTK_HDR_NATIVE");
-        int v320 = !strcmp(rt_game_target, "dkb458752");
-        if (want && !v320) rt_log("hdr: hdr_native is for game 3.2.0 only, untested on %s; it stays off", rt_game_display);
-        else if (want && !cfg_bool("TOTK_HDR")) rt_log("hdr: hdr_native needs hdr = 1; it stays off");
-        on = want && v320 && cfg_bool("TOTK_HDR");
+    static unsigned seen = ~0u;
+    static int on, at_start = -1;
+    unsigned v = cfg_version();
+    if (__atomic_load_n(&seen, __ATOMIC_ACQUIRE) == v) return __atomic_load_n(&on, __ATOMIC_RELAXED);
+    int want = cfg_bool("TOTK_HDR_NATIVE"), known = hdr_known();
+    if (known == 2) {
+        if (at_start < 0) at_start = want;
+        want = at_start;
     }
-    return on;
+    static int logged;
+    if (want && !known && !logged) logged = 1, rt_log("hdr: hdr_native is untested on %s; it stays off", rt_game_display);
+    int r = want && known && cfg_bool("TOTK_HDR");
+    __atomic_store_n(&on, r, __ATOMIC_RELAXED);
+    __atomic_store_n(&seen, v, __ATOMIC_RELEASE);
+    return r;
+}
+// Whether a window texture of format fmt holds the game's own HDR picture. By the format, not the setting: after a change
+// the game's answer comes some frames later.
+int hdr_native_picture(uint32_t fmt) {
+    static int said;   // the game has been told HDR in this session
+    if (!said && hdr_native_on()) said = 1;
+    return said && hdr_known() && fmt == 64;   // VK_FORMAT_A2B10G10R10_UNORM_PACK32
 }
 // The answer the game gets: HDR only while the swapchain is HDR10 (gfx_window_hdr10). The game polls it every frame,
 // so a fallback to SDR (no HDR10 surface format, Windows HDR switched off while running) switches it back to SDR

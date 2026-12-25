@@ -9,7 +9,7 @@ layout(local_size_x = 8, local_size_y = 8) in;
 layout(binding = 0) uniform sampler2D fa;
 layout(binding = 1) uniform sampler2D fb;
 layout(binding = 2) uniform sampler2D flow;
-layout(binding = 3, rgba8) uniform writeonly image2D dst;
+layout(binding = 3) uniform writeonly image2D dst;   // no format: rgba8, or rgb10_a2 for the HDR picture
 layout(push_constant) uniform P { float t; } pc;
 vec2 fl(ivec2 q) { return texelFetch(flow, clamp(q, ivec2(0), textureSize(flow, 0) - 1), 0).xy; }
 float gap(vec3 x, vec3 y) { const vec3 d = abs(x - y); return max(d.r, max(d.g, d.b)); }

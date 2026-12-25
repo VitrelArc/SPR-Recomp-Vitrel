@@ -9,7 +9,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#define COBJMACROS
 #include <windows.h>
+#include <dxgi1_6.h>
 #include <imm.h>
 
 #include "cfg.h"
@@ -235,6 +237,66 @@ int gfx_window_os_hdr(void) {
         free(modes);
     }
     return on;
+}
+
+// The peak of the window's display as DXGI reports it (a profile of the Windows HDR Calibration app included), 0 unknown.
+// dxgi.dll is loaded on use: the runtime needs nothing else of it.
+static double display_peak(HMONITOR mon) {
+    static const GUID factory_id = {0x770aae78, 0xf26f, 0x4dba, {0xa8, 0x29, 0x25, 0x3c, 0x83, 0xd1, 0xb3, 0x87}},
+                      output6_id = {0x068346e8, 0xaaec, 0x4b84, {0xad, 0xd7, 0x13, 0x7f, 0x51, 0x3f, 0x77, 0xa1}};
+    typedef HRESULT(WINAPI *Create)(REFIID, void **);
+    HMODULE dll = LoadLibraryExW(L"dxgi.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    Create create = dll ? (Create)(void *)GetProcAddress(dll, "CreateDXGIFactory1") : NULL;
+    IDXGIFactory1 *f = NULL;
+    double peak = 0;
+    if (create && SUCCEEDED(create(&factory_id, (void **)&f))) {
+        IDXGIAdapter1 *a;
+        for (UINT i = 0; peak <= 0 && SUCCEEDED(IDXGIFactory1_EnumAdapters1(f, i, &a)); i++) {
+            IDXGIOutput *o;
+            for (UINT j = 0; peak <= 0 && SUCCEEDED(IDXGIAdapter1_EnumOutputs(a, j, &o)); j++) {
+                IDXGIOutput6 *o6;
+                DXGI_OUTPUT_DESC1 d;
+                if (SUCCEEDED(IDXGIOutput_QueryInterface(o, &output6_id, (void **)&o6))) {
+                    if (SUCCEEDED(IDXGIOutput6_GetDesc1(o6, &d)) && d.Monitor == mon) peak = d.MaxLuminance;
+                    IDXGIOutput6_Release(o6);
+                }
+                IDXGIOutput_Release(o);
+            }
+            IDXGIAdapter1_Release(a);
+        }
+        IDXGIFactory1_Release(f);
+    }
+    if (dll) FreeLibrary(dll);
+    return peak;
+}
+
+int gfx_window_hdr_display(double *peak, double *white) {
+    HMONITOR mon = MonitorFromWindow(g_hwnd, MONITOR_DEFAULTTOPRIMARY);
+    MONITORINFOEXW mi = {.cbSize = sizeof mi};
+    if (!GetMonitorInfoW(mon, (MONITORINFO *)&mi)) return 0;
+    *peak = display_peak(mon), *white = 0;
+    UINT32 np = 0, nm = 0;
+    if (GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &np, &nm) == ERROR_SUCCESS && np && nm) {
+        DISPLAYCONFIG_PATH_INFO *paths = calloc(np, sizeof *paths);
+        DISPLAYCONFIG_MODE_INFO *modes = calloc(nm, sizeof *modes);
+        if (paths && modes && QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &np, paths, &nm, modes, NULL) == ERROR_SUCCESS)
+            for (UINT32 i = 0; i < np && *white <= 0; i++) {
+                DISPLAYCONFIG_SOURCE_DEVICE_NAME src = {.header = {.type = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME,
+                                                                   .size = sizeof src,
+                                                                   .adapterId = paths[i].sourceInfo.adapterId,
+                                                                   .id = paths[i].sourceInfo.id}};
+                if (DisplayConfigGetDeviceInfo(&src.header) != ERROR_SUCCESS || wcscmp(src.viewGdiDeviceName, mi.szDevice))
+                    continue;
+                // DISPLAYCONFIG_SDR_WHITE_LEVEL, type 11: thousandths of 80 nits
+                struct { DISPLAYCONFIG_DEVICE_INFO_HEADER header; ULONG level; } sw = {
+                    .header = {.type = (DISPLAYCONFIG_DEVICE_INFO_TYPE)11, .size = sizeof sw,
+                               .adapterId = paths[i].targetInfo.adapterId, .id = paths[i].targetInfo.id}};
+                if (DisplayConfigGetDeviceInfo(&sw.header) == ERROR_SUCCESS) *white = sw.level * 80.0 / 1000.0;
+            }
+        free(paths);
+        free(modes);
+    }
+    return *peak > 0 && *white > 0;
 }
 
 int gfx_window_monitor_size(int *w, int *h) {

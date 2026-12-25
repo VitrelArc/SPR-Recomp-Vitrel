@@ -1,8 +1,14 @@
 # Native HDR10: assessment and plan
 
 > [!NOTE]
-> Inherited from DKB Recomp: the measurements and the game's HDR mode below are Bananza's. Not tried with *Splatoon
-> Raiders*.
+> Inherited from DKB Recomp: the measurements and the game's HDR mode below are Bananza's.
+>
+> *Splatoon Raiders* (update 65536) has such a mode too, reached by the same two answers (`QueryDisplayHdrStatus`,
+> `QueryDisplayHdrPaperWhite`). The scene is tone-mapped into R11G11B10F with highlights up to 3.5 times paper white, the
+> HUD is drawn over it in linear light, and the last pass multiplies by the paper white in nits, converts to Rec. 2020 and
+> writes PQ into an A2B10G10R10 window texture. It tells the display 220 nits as the standard and 770 as the extended
+> luminance when the paper white is 220. Its upscaler network gives sRGB-encoded colour above 1 there, so the stand-in
+> (`shaders/raiders_upscale.comp`) decodes it as in SDR. Measured on frame dumps of the camp on an RX 9070 XT.
 
 Status: route A (the game's own HDR mode) and the highlight rewrite (`spirv_hdr_shoulder.c`) are in the runtime, measured in play and checked by eye on one HDR TV (2026-11-10). Started 2026-11-09 against `bananza` at `9ea44ad`, game 3.2.0 (`dkb458752`).
 

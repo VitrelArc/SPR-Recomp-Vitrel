@@ -24,7 +24,8 @@ typedef struct {
                                 // effects above all, carries the vector of a still surface at its depth.
     VkInputImage hudless;       // R8G8B8A8_UNORM holding sRGB-encoded colour, the size and encoding of the presented
                                 // crop, before the HUD was drawn (the image itself is a mutable sRGB one, so views name the
-                                // format); image is VK_NULL_HANDLE when the frame had none
+                                // format), or in the game's own HDR mode A2B10G10R10_UNORM holding Rec. 2020 PQ;
+                                // image is VK_NULL_HANDLE when the frame had none
     float jitter[2];            // the offset this frame's scene was drawn with, render pixels (0 0: none)
     float pos[3], right[3], up[3], forward[3];   // the camera in world space, unit vectors
     float near_z, far_z;        // the planes, world units

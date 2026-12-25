@@ -25,13 +25,16 @@
 #include "frame_motion_spv.h"
 #include "gfx.h"
 #include "host.h"
+#include "picture_pq_spv.h"
 #include "platform/platform.h"
 #include "vk_exec.h"
 #include "vk_object_motion.h"
 
 #define CAM_BLOCK 0x3040u
 #define CAM_ROWS 19
-#define PICTURE VK_FORMAT_A2B10G10R10_UNORM_PACK32
+#define PICTURE VK_FORMAT_A2B10G10R10_UNORM_PACK32        // the tone-mapped picture, linear
+#define PICTURE_HDR VK_FORMAT_B10G11R11_UFLOAT_PACK32     // ... in the game's HDR mode, where it goes above 1
+#define WINDOW_HDR VK_FORMAT_A2B10G10R10_UNORM_PACK32     // the window texture in that mode: Rec. 2020 PQ
 
 typedef struct { VkImage image; VmaAllocation alloc; VkImageView view; } Img;
 
@@ -43,6 +46,7 @@ typedef struct {
     uint64_t frame;             // 0: none yet
     Img depth, motion, hudless;
     uint32_t w, h, pw, ph;      // the sizes of depth and motion, and of hudless; 0: not made
+    int phdr;                   // hudless is PQ, for the game's HDR mode
     VkFrameInputs in;
 } Slot;
 
@@ -52,19 +56,25 @@ static int want;
 int vk_frame_inputs_on;                  // wanted, or images are still to be freed: the replay's hooks run
 
 // The replay thread's own.
-static struct { int ok; VkDescriptorSetLayout dsl; VkPipelineLayout pl; VkPipeline pipe; VkSampler samp; } M = {.ok = -1};
+typedef struct { int ok; VkDescriptorSetLayout dsl; VkPipelineLayout pl; VkPipeline pipe; VkSampler samp; } Pass;
+static Pass M = {.ok = -1}, Q = {.ok = -1};   // depth and motion; the HDR picture before the HUD
 static struct {
     uint64_t frame;             // the frame it was noted in; 0: none
     VkTexImage z;               // the depth image's fields vk_exec_target_view reads (a copy: the texture's own may go)
     VkFormat zfmt;
+    VkImage color;              // the image that pass drew the scene into, NULL when it is gone
+    VkTexImage ctex;            // its fields, as z
     uint32_t level, layer;
     float cam[CAM_ROWS * 4];
 } scene;
 static struct {
     int tone;                   // the last pass drew the picture with the scene's depth attached
     int waits;                  // the picture is complete but for the HUD
+    uint64_t in_place;          // the frame whose picture was taken from the scene's own image
+    uint64_t done;              // the frame whose picture was taken from an image of its own
     VkImage image;              // the picture; w x h
     uint32_t w, h;
+    VkTexImage tex;             // its fields vk_exec_target_view reads (a copy, as scene.z)
 } pic;
 static int objects;                      // TOTK_OBJECT_MOTION, as of the frame being recorded
 static struct { uint64_t frame; uint32_t w, h; double vp[16]; float view[12]; } last;   // the last frame with motion vectors
@@ -144,11 +154,12 @@ static VkInputImage input(const Img *i, VkFormat fmt, VkImageUsageFlags usage, u
     return (VkInputImage){i->image, i->view, fmt, usage, w, h};
 }
 
-// ---- the motion pass
+// ---- the compute passes
 
-static int motion_init(void) {
-    if (M.ok >= 0) return M.ok;
-    M.ok = 0;
+// A pass over one sampled image (binding 0) and `out` storage images (the next ones), with `push` bytes of constants.
+static int pass_init(Pass *p, const uint32_t *code, size_t size, uint32_t out, uint32_t push, const char *missing) {
+    if (p->ok >= 0) return p->ok;
+    p->ok = 0;
     VkDevice d = vk_ctx()->device;
     VkDescriptorSetLayoutBinding b[3] = {
         {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL},
@@ -156,32 +167,44 @@ static int motion_init(void) {
         {2, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL}};
     VkDescriptorSetLayoutCreateInfo dci = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
                                            .flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR,
-                                           .bindingCount = 3, .pBindings = b};
-    VkPushConstantRange pr = {VK_SHADER_STAGE_COMPUTE_BIT, 0, 80};
+                                           .bindingCount = 1 + out, .pBindings = b};
+    VkPushConstantRange pr = {VK_SHADER_STAGE_COMPUTE_BIT, 0, push};
     VkSamplerCreateInfo si = {.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
                               .addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
                               .addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
                               .addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE};   // nearest filters: 0
-    VkShaderModuleCreateInfo mi = {.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = sizeof frame_motion_spv,
-                                   .pCode = frame_motion_spv};
+    VkShaderModuleCreateInfo mi = {.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = size,
+                                   .pCode = code};
     VkShaderModule m = VK_NULL_HANDLE;
-    if (!vk_pipeline_push_fn() || vkCreateDescriptorSetLayout(d, &dci, NULL, &M.dsl) != VK_SUCCESS) goto fail;
+    if (!vk_pipeline_push_fn() || vkCreateDescriptorSetLayout(d, &dci, NULL, &p->dsl) != VK_SUCCESS) goto fail;
     VkPipelineLayoutCreateInfo li = {.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1,
-                                     .pSetLayouts = &M.dsl, .pushConstantRangeCount = 1, .pPushConstantRanges = &pr};
-    if (vkCreatePipelineLayout(d, &li, NULL, &M.pl) != VK_SUCCESS || vkCreateSampler(d, &si, NULL, &M.samp) != VK_SUCCESS ||
+                                     .pSetLayouts = &p->dsl, .pushConstantRangeCount = 1, .pPushConstantRanges = &pr};
+    if (vkCreatePipelineLayout(d, &li, NULL, &p->pl) != VK_SUCCESS || vkCreateSampler(d, &si, NULL, &p->samp) != VK_SUCCESS ||
         vkCreateShaderModule(d, &mi, NULL, &m) != VK_SUCCESS)
         goto fail;
     VkComputePipelineCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
                                       .stage = {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
                                                 .stage = VK_SHADER_STAGE_COMPUTE_BIT, .module = m, .pName = "main"},
-                                      .layout = M.pl};
-    VkResult r = vkCreateComputePipelines(d, VK_NULL_HANDLE, 1, &ci, NULL, &M.pipe);
+                                      .layout = p->pl};
+    VkResult r = vkCreateComputePipelines(d, VK_NULL_HANDLE, 1, &ci, NULL, &p->pipe);
     vkDestroyShaderModule(d, m, NULL);
     if (r != VK_SUCCESS) goto fail;
-    return M.ok = 1;
+    return p->ok = 1;
 fail:
-    rt_log("inputs: the motion pass could not be set up: no depth, motion or HUD-free picture for the temporal passes");
+    rt_log("inputs: a compute pass could not be set up: no %s for the temporal passes", missing);
     return 0;
+}
+
+static int motion_init(void) {
+    return pass_init(&M, frame_motion_spv, sizeof frame_motion_spv, 2, 80, "depth, motion or HUD-free picture");
+}
+
+static void pass_free(VkCtx *c, Pass *p) {
+    if (p->pipe) vkDestroyPipeline(c->device, p->pipe, NULL);
+    if (p->pl) vkDestroyPipelineLayout(c->device, p->pl, NULL);
+    if (p->dsl) vkDestroyDescriptorSetLayout(c->device, p->dsl, NULL);
+    if (p->samp) vkDestroySampler(c->device, p->samp, NULL);
+    *p = (Pass){.ok = -1};
 }
 
 // Inverse of a row-major 4x4 matrix (Gauss-Jordan with partial pivoting, as vk_dlss.c inv4); 0 when singular. In double:
@@ -321,6 +344,36 @@ static void record_motion(VkExec *ex, uint64_t frame) {
     stats(reset, had_picture);
 }
 
+// The same for the game's HDR mode, whose last pass writes PQ: picture_pq.comp does what that pass does.
+static void record_picture_hdr(VkExec *ex, Slot *s) {
+    if (!pass_init(&Q, picture_pq_spv, sizeof picture_pq_spv, 1, 16, "HUD-free HDR picture")) return;
+    vk_exec_barrier(ex);
+    const VkImageUsageFlags use = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    if (s->pw != pic.w || s->ph != pic.h || !s->phdr) {
+        drop(&s->hudless);
+        s->pw = s->ph = 0;
+        if (!make(ex->cb, &s->hudless, WINDOW_HDR, WINDOW_HDR, pic.w, pic.h, use)) return;
+        s->pw = pic.w, s->ph = pic.h, s->phdr = 1;
+    }
+    VkImageView v = vk_exec_target_view(&pic.tex, PICTURE_HDR, VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1, 0);
+    VkDescriptorImageInfo ii[2] = {{Q.samp, v, VK_IMAGE_LAYOUT_GENERAL}, {VK_NULL_HANDLE, s->hudless.view, VK_IMAGE_LAYOUT_GENERAL}};
+    VkWriteDescriptorSet wr[2];
+    for (uint32_t i = 0; i < 2; i++)
+        wr[i] = (VkWriteDescriptorSet){.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = i, .descriptorCount = 1,
+                                       .descriptorType = i ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE
+                                                           : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                                       .pImageInfo = &ii[i]};
+    const float pc[4] = {(float)pic.w, (float)pic.h, (float)cfg_double("TOTK_HDR_GAME_NITS")};   // what ov_gfx.c tells the game
+    vkCmdBindPipeline(ex->cb, VK_PIPELINE_BIND_POINT_COMPUTE, Q.pipe);
+    rec_push(vk_pipeline_push_fn(), ex->cb, VK_PIPELINE_BIND_POINT_COMPUTE, Q.pl, 0, 2, wr);
+    vkCmdPushConstants(ex->cb, Q.pl, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pc, pc);
+    vkCmdDispatch(ex->cb, (pic.w + 7) / 8, (pic.h + 7) / 8, 1);
+    ex->recorded++;
+    vk_exec_draw_new_cb();   // the game's next draws and dispatches bind their own state again
+    ex->dirty = VK_EXEC_DIRTY_ALL;
+    s->in.hudless = input(&s->hudless, WINDOW_HDR, use, pic.w, pic.h);
+}
+
 // The picture, as it is before the HUD's first pass, into this frame's slot. The blit into an sRGB image encodes it as the
 // game's last pass does. Outside a pass. lk held.
 static void record_picture(VkExec *ex, uint64_t frame) {
@@ -334,15 +387,20 @@ static void record_picture(VkExec *ex, uint64_t frame) {
         if (!ok) rt_log("inputs: this GPU cannot convert the picture before the HUD: the temporal passes go without it");
     }
     Slot *s = slot_for(frame);
-    if (!ok || !s || s->frame != frame || !s->made) return;
+    if (!s || s->frame != frame || !s->made) return;
+    if (pic.tex.format == PICTURE_HDR) {
+        record_picture_hdr(ex, s);
+        return;
+    }
+    if (!ok) return;
     vk_exec_barrier(ex);
     const VkImageUsageFlags use = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
     int w = (int)pic.w, h = (int)pic.h;
-    if (s->pw != pic.w || s->ph != pic.h) {
+    if (s->pw != pic.w || s->ph != pic.h || s->phdr) {
         drop(&s->hudless);
         s->pw = s->ph = 0;
         if (!make(ex->cb, &s->hudless, VK_FORMAT_R8G8B8A8_SRGB, VK_FORMAT_R8G8B8A8_UNORM, pic.w, pic.h, use)) return;
-        s->pw = pic.w, s->ph = pic.h;
+        s->pw = pic.w, s->ph = pic.h, s->phdr = 0;
     }
     VkImageBlit r = {.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, .srcOffsets = {{0, 0, 0}, {w, h, 1}},
                      .dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, .dstOffsets = {{0, 0, 0}, {w, h, 1}}};
@@ -369,6 +427,8 @@ void vk_frame_inputs_draw(const VkExec *ex) {
     memcpy(scene.cam, c, sizeof scene.cam);
     scene.z = *z->img;
     scene.z.width = z->width, scene.z.height = z->height;   // of the level drawn
+    scene.color = ex->color[0].img && ex->color[0].img->image == ex->color[0].image ? ex->color[0].image : VK_NULL_HANDLE;
+    if (scene.color) scene.ctex = *ex->color[0].img, scene.ctex.width = ex->color[0].width, scene.ctex.height = ex->color[0].height;
     scene.zfmt = z->format, scene.level = z->level, scene.layer = z->base_layer;
     scene.frame = frame;
     vk_texture_unlock();
@@ -387,7 +447,8 @@ static void set_objects(int on) {
 }
 
 void vk_frame_inputs_upscaled(const VkTexImage *out) {
-    if ((pic.tone || pic.waits) && out->format == PICTURE) pic.image = out->image, pic.w = out->width, pic.h = out->height;
+    if ((pic.tone || pic.waits) && (out->format == PICTURE || out->format == PICTURE_HDR))
+        pic.image = out->image, pic.w = out->width, pic.h = out->height, pic.tex = *out;
 }
 
 void vk_frame_inputs_pass(VkExec *ex) {
@@ -411,7 +472,9 @@ void vk_frame_inputs_pass(VkExec *ex) {
     static uint64_t asked;
     if (asked != frame) asked = frame, set_objects(cfg_bool("TOTK_OBJECT_MOTION"));
     int one = ex->pass_ncolor == 1 && c->image && c->img && c->img->image == c->image;
-    int tone = one && c->format == PICTURE && ex->depth.image && scene.frame == frame && ex->depth.image == scene.z.image;
+    // The tone mapping. In HDR the picture has the format of the scene itself, but it is another image.
+    int hdr = one && c->format == PICTURE_HDR && scene.color && c->image != scene.color && hdr_native_on();
+    int tone = one && (c->format == PICTURE || hdr) && ex->depth.image && scene.frame == frame && ex->depth.image == scene.z.image;
     vk_texture_lock();   // the noted images stay while their use is recorded; their destruction then waits for the submission
     plat_mutex_lock(&lk);
     if (pic.tone && !tone) {
@@ -419,19 +482,35 @@ void vk_frame_inputs_pass(VkExec *ex) {
         if (scene.frame == frame) record_motion(ex, frame), pic.waits = 1;
     }
     // The HUD's first pass on the picture, or in a frame without a HUD (fades, cuts) the window texture's
-    if (pic.waits && one && !ex->depth.image && (c->image == pic.image || c->format == VK_FORMAT_R8G8B8A8_SRGB)) {
-        pic.waits = 0;
+    int window = c->format == VK_FORMAT_R8G8B8A8_SRGB || (c->format == WINDOW_HDR && pic.tex.format == PICTURE_HDR);
+    if (pic.waits && one && !ex->depth.image && (c->image == pic.image || window)) {
+        pic.waits = 0, pic.done = frame;
         record_picture(ex, frame);
+    }
+    // In HDR with the scene drawn at the output's size (RAIDERS_3D = full) the tone mapping works on the scene's own image:
+    // the scene ends at the first pass on it without depth, the HUD, or at the window texture's. Should the scene go on
+    // after such a pass, the next one takes the picture again.
+    if (scene.frame == frame && scene.color && scene.ctex.format == PICTURE_HDR && hdr_native_on() && !pic.tone && !pic.waits) {
+        if (one && ex->depth.image == scene.z.image && c->image == scene.color) {
+            if (pic.in_place == frame) pic.in_place = 0;
+        } else if (one && !ex->depth.image && pic.in_place != frame && pic.done != frame &&
+                   (c->image == scene.color || (c->format == WINDOW_HDR && c->width >= scene.z.width))) {
+            pic.in_place = frame;
+            pic.image = scene.color, pic.tex = scene.ctex, pic.w = scene.ctex.width, pic.h = scene.ctex.height;
+            record_motion(ex, frame);
+            record_picture(ex, frame);
+        }
     }
     plat_mutex_unlock(&lk);
     vk_texture_unlock();
     if (tone && !pic.tone) {
         pic.tone = 1, pic.waits = 0;
-        pic.image = c->image, pic.w = c->width, pic.h = c->height;
+        pic.image = c->image, pic.w = c->width, pic.h = c->height, pic.tex = *c->img;
     }
 }
 
 void vk_frame_inputs_image_gone(VkImage image) {
+    if (image == scene.color) scene.color = VK_NULL_HANDLE;
     if (image == scene.z.image) scene.frame = 0, scene.z.image = VK_NULL_HANDLE;
     if (image == pic.image) pic.tone = pic.waits = 0, pic.image = VK_NULL_HANDLE;
 }
@@ -447,11 +526,7 @@ void vk_frame_inputs_release(void) {
             if (all[k]->image) vmaDestroyImage(c->vma, all[k]->image, all[k]->alloc);
         }
     }
-    if (M.pipe) vkDestroyPipeline(c->device, M.pipe, NULL);
-    if (M.pl) vkDestroyPipelineLayout(c->device, M.pl, NULL);
-    if (M.dsl) vkDestroyDescriptorSetLayout(c->device, M.dsl, NULL);
-    if (M.samp) vkDestroySampler(c->device, M.samp, NULL);
-    memset(slot, 0, sizeof slot), memset(&M, 0, sizeof M);
-    M.ok = -1;
+    pass_free(c, &M), pass_free(c, &Q);
+    memset(slot, 0, sizeof slot);
     memset(&scene, 0, sizeof scene), memset(&pic, 0, sizeof pic), memset(&last, 0, sizeof last);
 }

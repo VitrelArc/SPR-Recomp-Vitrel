@@ -202,6 +202,7 @@ int hdr_trace_hit(const Cpu *c, const char *name);
 void hdr_trace_dump(const char *name, const void *p);
 // DKB_HDR_NATIVE=1 in effect (ov_gfx.c): the setting, on game 3.2.0 with hdr = 1. Read once.
 int hdr_native_on(void);
+int hdr_native_picture(uint32_t fmt);   // a window texture of VkFormat fmt holds the game's own HDR10 picture
 // The peak in nits the game last said its HDR picture reaches (SetLayerNextHdrExtendedContentLuminanceRangeMetadata),
 // 0 before it said one (ov_gfx.c). Any thread.
 int hdr_game_content_peak(void);

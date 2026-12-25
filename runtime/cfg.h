@@ -51,6 +51,10 @@ const CfgMeta *cfg_meta(const char *key);
 // The i-th row (0-based, table order); NULL past the last.
 const CfgMeta *cfg_meta_at(int i);
 
+// The window's display: its peak and the white the system shows SDR content with, in nits. They become the defaults of
+// HDR_PEAK_NITS, HDR_GAME_NITS and HDR_UI_NITS, so the menu shows them and a value the player set still wins.
+void cfg_hdr_display(int peak, int white);
+
 // The setting's value for consumers: the environment or totk.ini value, else the CfgMeta default. name has the TOTK_
 // prefix, like cfg_get; a name without a row is a bug (rt_fatal). A row with an empty default has no fixed value: its
 // consumer reads cfg_get and keeps its own "unset" branch. An empty value counts as unset.

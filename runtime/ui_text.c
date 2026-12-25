@@ -128,13 +128,11 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_HDR_GROUP] = "HDR (experimental)",
     [UI_MENU_HDR] = "HDR output",
     [UI_MENU_HDR_DESC] = "Experimental: the game's SDR picture with its highlights lifted on an HDR display. Needs HDR turned on in Windows (\"Use HDR\") or in a "
-                         "Wayland compositor with colour management; without it the picture stays SDR. Applies after a "
-                         "restart.",
+                         "Wayland compositor with colour management; without it the picture stays SDR.",
     [UI_MENU_HDR_NATIVE] = "Game's own HDR",
     [UI_MENU_HDR_NATIVE_DESC] = "With HDR output on: the game renders its own HDR picture, as on the console, with "
-                                "highlights up to Peak brightness (the game stops at 1400 nits), instead of the lifted "
-                                "SDR one. FSR, SMAA and the colour adjustment are off in this mode. Applies after a "
-                                "restart.",
+                                "highlights up to Peak brightness (at most the game's own limit), instead of the lifted "
+                                "SDR one. The upscaler and SMAA are off in this mode.",
     [UI_MENU_HDR_PEAK] = "Peak brightness",
     [UI_MENU_HDR_PEAK_DESC] = "Your display's peak in nits; the brightest highlights stop there.",
     [UI_MENU_HDR_GAME] = "Game brightness",
@@ -525,12 +523,11 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_HDR_GROUP] = "HDR (экспериментально)",
     [UI_MENU_HDR] = "Вывод HDR",
     [UI_MENU_HDR_DESC] = "Экспериментально: SDR-картинка игры с поднятыми бликами на HDR-дисплее. Нужен включённый HDR в Windows («Использовать HDR») или "
-                         "Wayland-композитор с управлением цветом; без него картинка остаётся SDR. Применяется после "
-                         "перезапуска.",
+                         "Wayland-композитор с управлением цветом; без него картинка остаётся SDR.",
     [UI_MENU_HDR_NATIVE] = "Собственный HDR игры",
     [UI_MENU_HDR_NATIVE_DESC] = "При включённом выводе HDR: игра сама строит HDR-картинку, как на консоли, с бликами до "
-                                "пиковой яркости (игра останавливается на 1400 нит), вместо поднятой SDR-картинки. FSR, "
-                                "SMAA и цветокоррекция в этом режиме выключены. Применяется после перезапуска.",
+                                "пиковой яркости (но не выше предела самой игры), вместо поднятой SDR-картинки. Апскейлер "
+                                "и SMAA в этом режиме выключены.",
     [UI_MENU_HDR_PEAK] = "Пиковая яркость",
     [UI_MENU_HDR_PEAK_DESC] = "Пик вашего дисплея в нитах; самые яркие блики останавливаются на нём.",
     [UI_MENU_HDR_GAME] = "Яркость игры",
@@ -916,11 +913,11 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_HDR_GROUP] = "HDR (실험적)",
     [UI_MENU_HDR] = "HDR 출력",
     [UI_MENU_HDR_DESC] = "실험적: HDR 디스플레이에서 게임의 SDR 화면의 밝은 부분을 끌어올립니다. Windows에서 HDR(\"HDR 사용\")을 "
-                         "켜거나 색 관리를 지원하는 Wayland 컴포지터가 필요하며, 없으면 SDR로 유지됩니다. 재시작 후 적용됩니다.",
+                         "켜거나 색 관리를 지원하는 Wayland 컴포지터가 필요하며, 없으면 SDR로 유지됩니다.",
     [UI_MENU_HDR_NATIVE] = "게임 자체 HDR",
     [UI_MENU_HDR_NATIVE_DESC] = "HDR 출력이 켜져 있을 때: 끌어올린 SDR 화면 대신 콘솔처럼 게임이 자체 HDR 화면을 "
-                                "렌더링하며, 밝은 부분은 최대 밝기까지 표시됩니다(게임은 1400니트에서 멈춤). 이 모드에서는 "
-                                "FSR, SMAA, 색상 조정이 꺼집니다. 재시작 후 적용됩니다.",
+                                "렌더링하며, 밝은 부분은 최대 밝기까지 표시됩니다(게임 자체 한도 이내). 이 모드에서는 "
+                                "업스케일러와 SMAA가 꺼집니다.",
     [UI_MENU_HDR_PEAK] = "최대 밝기",
     [UI_MENU_HDR_PEAK_DESC] = "디스플레이의 최대 밝기(니트)입니다. 가장 밝은 부분이 여기서 멈춥니다.",
     [UI_MENU_HDR_GAME] = "게임 밝기",

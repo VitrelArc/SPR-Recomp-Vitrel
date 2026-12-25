@@ -9,7 +9,9 @@
 layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
 
 layout(set = 0, binding = 0) uniform sampler2D src;
-layout(set = 0, binding = 1, rgb10_a2) uniform writeonly image2D dst;
+// No format: RGB10A2 in SDR, R11G11B10F while the game is in its HDR mode (the device has to offer
+// shaderStorageImageWriteWithoutFormat, vk_device.c)
+layout(set = 0, binding = 1) uniform writeonly image2D dst;
 
 layout(push_constant) uniform Params {
     vec4 view;   // input width, input height, input image width, input image height
@@ -26,7 +28,7 @@ AF4 FsrEasuBF(AF2 p) { return textureGather(src, p, 2); }
 #include "ffx/ffx_fsr1.h"
 
 vec3 srgb_decode(vec3 x) {
-    x = clamp(x, 0.0, 1.0);
+    x = max(x, 0.0);   // the HDR frame goes above 1; RGB10A2 cuts it off at 1 by itself
     return mix(pow((x + 0.055) / 1.055, vec3(2.4)), x / 12.92, lessThan(x, vec3(0.04045)));
 }
 
