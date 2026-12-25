@@ -145,10 +145,11 @@ static void drain_events(ImGuiIO &io) {
 }
 
 // ---- gamepad navigation: the Switch buttons of our SDL3 gamepad to ImGui's gamepad keys. Nintendo layout: A (east)
-// activates, B (south) cancels.
+// activates, B (south) cancels. Y stays out: ImGui takes it (ImGuiKey_NavGamepadMenu) for switching windows, of which the
+// menu has one, and 1.91.9 asserts when a keyboard key follows while that mode is on, which ends the game.
 static const struct { int bit; ImGuiKey key; } pad_keys[] = {
     {B_A, ImGuiKey_GamepadFaceDown}, {B_B, ImGuiKey_GamepadFaceRight}, {B_X, ImGuiKey_GamepadFaceUp},
-    {B_Y, ImGuiKey_GamepadFaceLeft}, {B_L, ImGuiKey_GamepadL1}, {B_R, ImGuiKey_GamepadR1},
+    {B_L, ImGuiKey_GamepadL1}, {B_R, ImGuiKey_GamepadR1},
     {B_ZL, ImGuiKey_GamepadL2}, {B_ZR, ImGuiKey_GamepadR2}, {B_LEFT, ImGuiKey_GamepadDpadLeft},
     {B_UP, ImGuiKey_GamepadDpadUp}, {B_RIGHT, ImGuiKey_GamepadDpadRight}, {B_DOWN, ImGuiKey_GamepadDpadDown},
 };
