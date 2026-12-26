@@ -333,15 +333,18 @@ int res_sizes(unsigned out[2], unsigned scene[2]) {
     return 1;
 }
 
-// ---- Splatoon Raiders' 3D at the output's size (TOTK_RAIDERS_3D: game, the default, or full)
+// ---- Splatoon Raiders' 3D at the output's size (TOTK_RAIDERS_3D=full; the other sizes are raiders_3d.c's)
 // The game draws its 3D at two thirds of the output (1280x720 for 1920x1080, 2560x1440 for 3840x2160) and its upscaler
 // network brings it to the output. Its graphics settings file, Gyml/Default.game__gfx__parameter__ModuleParam.bgyml,
 // has a ResolutionSetting whose EnableNdsr turns the upscaler off, and the game then draws its 3D at the output's size
 // with its own SMAA. The shipped file leaves the key out (it is on by default), so the key is added: the BYML's sorted
 // key table is written again at the end of the file with it, every hash entry's key index past it moves up by one, and
 // ResolutionSetting is written again with the new entry.
+// The answer of the start: the setting can change while playing, the heap and the game's upscaler cannot.
 int raiders_scene_full(void) {
-    return !strcmp(rt_game_target, "raiders") && !strcmp(cfg_value("TOTK_RAIDERS_3D"), "full");
+    static int full = -1;
+    if (full < 0) full = !strcmp(rt_game_target, "raiders") && !strcmp(cfg_value("TOTK_RAIDERS_3D"), "full");
+    return full;
 }
 
 enum { RSB_NODES = 256 };

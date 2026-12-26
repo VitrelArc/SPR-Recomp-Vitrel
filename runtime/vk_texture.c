@@ -78,8 +78,8 @@ typedef struct {
     view_t v;
     tex_t t;
 } TexSlot;
-typedef struct { samp_par p; VkSampler s, sp; uint8_t used; } SampSlot;   // s: vk_sampler_for(&p) once looked up; sp:
-                                                                           // its point-sampled form (vk_sampler_point_by_id_locked)
+typedef struct { samp_par p; VkSampler s, sp, sb; float bias; uint8_t used; } SampSlot;   // s: vk_sampler_for(&p) once looked up; sp:
+                                                                           // its point-sampled form (vk_sampler_point_by_id_locked); sb: with bias
 enum { DESC_TEXTURE = 1, DESC_SAMPLER };
 typedef struct {
     uint32_t kind, serial;
@@ -1329,7 +1329,14 @@ uint64_t vk_texture_slot_token(const dpool_ref *pool, int id) {
     unlock();
     return token;
 }
-uint32_t vk_sampler_gen(void) { return __atomic_load_n(&samp_gen, __ATOMIC_RELAXED); }
+static float sharp;   // vk_sampler_sharpen
+uint32_t vk_sampler_gen(void) { return __atomic_load_n(&samp_gen, __ATOMIC_RELAXED) << 1 | (sharp != 0); }
+void vk_sampler_sharpen(float bias) {
+    static float last;
+    if (bias != 0 && bias != last) last = bias, __atomic_add_fetch(&samp_gen, 1, __ATOMIC_RELAXED);   // another amount than before
+    sharp = bias;
+}
+int vk_sampler_sharpened(void) { return sharp != 0; }
 
 const VkTexImage *vk_texture_by_id(const dpool_ref *pool, int id, view_t *view, int *has_view) {
     lock();
@@ -2292,6 +2299,20 @@ VkSampler vk_sampler_point_by_id_locked(const dpool_ref *pool, int id) {
         s->sp = sampler_for(c, &k);
     }
     return s->sp;
+}
+
+VkSampler vk_sampler_sharp_by_id_locked(const dpool_ref *pool, int id) {
+    VkCtx *c = vk_ctx();
+    DescSlot *d = descriptor_slot(pool, id, 1u << 12, 0);
+    if (!c || !d || d->kind != DESC_SAMPLER) return VK_NULL_HANDLE;
+    SampSlot *s = &d->u.sampler;
+    if (sharp == 0 || s->p.minf <= NVN_MIN_FILTER_LINEAR || s->p.cmp_mode) return vk_sampler_by_id_locked(pool, id);
+    if (!s->sb || s->bias != sharp) {
+        samp_par k = s->p;
+        k.lod_bias += sharp;
+        s->sb = sampler_for(c, &k), s->bias = sharp;
+    }
+    return s->sb;
 }
 
 VkSampler vk_sampler_by_id(const dpool_ref *pool, int id) {

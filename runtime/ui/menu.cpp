@@ -52,7 +52,10 @@ int res_sizes(unsigned out[2], unsigned scene[2]);
 double frame_step_limit_hz(void);
 int frame_step_realtime(void);
 int raiders_tick_active(void);
+int raiders_scene_full(void);   // host.h
+int raiders_3d_live(void);
 int gfx_shadow_storage(void);
+int gfx_upscaler_state(void);
 int rec_off_by_default(void);
 int rt_patch_set(const char *name);
 extern const int rt_game_version;
@@ -826,19 +829,6 @@ static void tab_screen(float scale) {
     static const UiTextId perf[] = {UI_MENU_PERF_OFF, UI_MENU_PERF_FPS, UI_MENU_PERF_FULL};
     opt_choice("TOTK_PERF_OVERLAY", UI_MENU_PERF_OVERLAY, perf, 3, UI_MENU_PERF_OVERLAY_DESC);
     opt_group(UI_MENU_GRAPHICS);
-    if (raiders()) {   // ov_system.c ov_graphics_scale: the display class the game sizes its output for
-        // a wide size replaces the class (except handheld, where raiders_wide_decide leaves it off)
-        if (strcmp(cfg_value("TOTK_RAIDERS_WIDE"), "off") && strcmp(cfg_value("TOTK_OPERATION_MODE"), "handheld"))
-            opt_disable_next(UI_MENU_RAIDERS_WIDE_SETS);
-        static const char *const vals[] = {"1080p", "1440p", "2160p"};
-        static const char *const names[] = {"1080p", "1440p", "4K (2160p)"};
-        opt_choice_list("TOTK_RAIDERS_RES", UI_MENU_RAIDERS_RES, vals, names, 3, UI_MENU_RAIDERS_RES_DESC);
-        // resolution.c raiders_wide_init: a wide output in the game's own resolution table, the cameras widened
-        static const char *const wide_vals[] = {"off", "21:9", "3440x1440", "3840x1600", "3840x1620", "32:9", "3840x1080"};
-        const char *wide_names[] = {menu_text(UI_MENU_OFF), "21:9 (2560 x 1080)", "21:9 (3440 x 1440)",
-                                    "21:9 (3840 x 1600)", "21:9 (3840 x 1620)", "32:9 (3072 x 864)", "32:9 (3840 x 1080)"};
-        opt_choice_list("TOTK_RAIDERS_WIDE", UI_MENU_RAIDERS_WIDE, wide_vals, wide_names, 7, UI_MENU_RAIDERS_WIDE_DESC);
-    }
     static const UiTextId smaa[] = {UI_MENU_OFF, UI_MENU_SMAA_LOW, UI_MENU_SMAA_MEDIUM, UI_MENU_SMAA_HIGH};
     opt_choice("TOTK_SMAA", UI_MENU_SMAA, smaa, 4, UI_MENU_SMAA_DESC);
     static const UiTextId aspect[] = {UI_MENU_ASPECT_FIT, UI_MENU_ASPECT_STRETCH};
@@ -856,20 +846,73 @@ static void tab_screen(float scale) {
 }
 
 // Frame generation and upscaling: what makes frames or pixels the game did not draw itself.
+static char g_sizes[160];    // the 3D's, the game picture's and the window's size (sizes_note)
+static bool g_one_to_one;    // the game picture is shown pixel for pixel
+
+static const char *upscaler_name(int state) {   // of gfx_upscaler_state
+    return state == 3 ? menu_text(UI_MENU_FRAME_GEN_FSR3) : state == 4 ? menu_text(UI_MENU_FRAME_GEN_FSR4)
+                                                                       : menu_text(UI_MENU_RAIDERS_UPSCALER_DLSS);
+}
+
+// What works in place of the upscaler that was chosen, when that is another one; else NULL.
+static const char *upscaler_note(void) {
+    const char *v = cfg_value("TOTK_RAIDERS_UPSCALER");
+    int state = gfx_upscaler_state(), want = !strcmp(v, "fsr3") ? 3 : !strcmp(v, "fsr4") ? 4 : !strcmp(v, "dlss") ? 5 : 0;
+    if (!want || !state || state == want) return nullptr;
+    static char note[96];
+    snprintf(note, sizeof note, menu_text(UI_MENU_PAD_LAYOUT_IN_USE), state < 0 ? menu_text(UI_MENU_UPSCALER_FSR) : upscaler_name(state));
+    return note;
+}
+
+// Raiders' picture from the 3D to the window, in that order, each with what enlarges it.
+static void rows_raiders_picture(void) {
+    // ov_system.c ov_graphics_scale: the display class the game sizes its output for
+    // a wide size replaces the class (except handheld, where raiders_wide_decide leaves it off)
+    if (strcmp(cfg_value("TOTK_RAIDERS_WIDE"), "off") && strcmp(cfg_value("TOTK_OPERATION_MODE"), "handheld"))
+        opt_disable_next(UI_MENU_RAIDERS_WIDE_SETS);
+    static const char *const vals[] = {"1080p", "1440p", "2160p"};
+    static const char *const names[] = {"1080p", "1440p", "4K (2160p)"};
+    opt_choice_list("TOTK_RAIDERS_RES", UI_MENU_RAIDERS_RES, vals, names, 3, UI_MENU_RAIDERS_RES_DESC);
+    // resolution.c raiders_wide_init: a wide output in the game's own resolution table, the cameras widened
+    static const char *const wide_vals[] = {"off", "21:9", "3440x1440", "3840x1600", "3840x1620", "32:9", "3840x1080"};
+    const char *wide_names[] = {menu_text(UI_MENU_OFF), "21:9 (2560 x 1080)", "21:9 (3440 x 1440)",
+                                "21:9 (3840 x 1600)", "21:9 (3840 x 1620)", "32:9 (3072 x 864)", "32:9 (3840 x 1080)"};
+    opt_choice_list("TOTK_RAIDERS_WIDE", UI_MENU_RAIDERS_WIDE, wide_vals, wide_names, 7, UI_MENU_RAIDERS_WIDE_DESC);
+    // resolution.c (full, made at the start) and raiders_3d.c (the others, live)
+    const char *mode[5], *mode_name[5];
+    int n = 0;
+    auto add = [&](const char *v, UiTextId name) { mode[n] = v, mode_name[n++] = menu_text(name); };
+    const char *now = cfg_value("TOTK_RAIDERS_3D");
+    add("full", UI_MENU_RAIDERS_3D_FULL), add("game", UI_MENU_RAIDERS_3D_GAME);
+    if (raiders_3d_live()) {
+        add("balanced", UI_MENU_RAIDERS_3D_BALANCED), add("performance", UI_MENU_RAIDERS_3D_PERFORMANCE);
+        // a third of anything below 4K is too little to make a picture of
+        if (!strcmp(now, "ultra") || !strcmp(cfg_value("TOTK_RAIDERS_RES"), "2160p")) add("ultra", UI_MENU_RAIDERS_3D_ULTRA);
+    }
+    opt_choice_list("TOTK_RAIDERS_3D", UI_MENU_RAIDERS_3D, mode, mode_name, n, UI_MENU_RAIDERS_3D_DESC, -1,
+                    !strcmp(now, "full") == !raiders_scene_full() ? menu_text(UI_MENU_AFTER_RESTART) : nullptr);
+    static const UiTextId kind[] = {UI_MENU_UPSCALER_FSR, UI_MENU_FRAME_GEN_FSR3, UI_MENU_FRAME_GEN_FSR4, UI_MENU_RAIDERS_UPSCALER_DLSS};
+    opt_choice("TOTK_RAIDERS_UPSCALER", UI_MENU_RAIDERS_UPSCALER, kind, IM_ARRAYSIZE(kind), UI_MENU_RAIDERS_UPSCALER_DESC,
+               upscaler_note());
+}
+
 static void tab_scaling(float scale) {
     opt_begin("##scaling", scale);
     if (raiders()) {
         static const UiTextId fg[] = {UI_MENU_OFF, UI_MENU_FRAME_GEN_2X, UI_MENU_FRAME_GEN_FSR3, UI_MENU_FRAME_GEN_FSR4};
         opt_choice("TOTK_FRAME_GEN", UI_MENU_FRAME_GEN, fg, IM_ARRAYSIZE(fg), UI_MENU_FRAME_GEN_DESC);
         // vk_object_motion.c: only FSR reads motion vectors, so it is off without FSR and comes on with it unless turned off
-        if (strncmp(cfg_value("TOTK_FRAME_GEN"), "fsr", 3)) opt_disable_next(UI_MENU_OBJECT_MOTION_DISABLED, true);
+        // unless an upscaler needs them (vk_frame_inputs.c)
+        if (strcmp(cfg_value("TOTK_RAIDERS_UPSCALER"), "fsr1")) opt_disable_next(UI_MENU_OBJECT_MOTION_HELD, false, true);
+        else if (strncmp(cfg_value("TOTK_FRAME_GEN"), "fsr", 3)) opt_disable_next(UI_MENU_OBJECT_MOTION_DISABLED, true);
         opt_toggle("TOTK_OBJECT_MOTION", UI_MENU_OBJECT_MOTION, UI_MENU_OBJECT_MOTION_DESC);
     }
     opt_group(UI_MENU_UPSCALING);
     if (rt_game_version) row_render_scale();   // TotK only: Bananza's and Raiders' 3D size is the game's own
     if (raiders()) {
-        static const UiTextId scene[] = {UI_MENU_RAIDERS_3D_GAME, UI_MENU_RAIDERS_3D_FULL};
-        opt_choice("TOTK_RAIDERS_3D", UI_MENU_RAIDERS_3D, scene, 2, UI_MENU_RAIDERS_3D_DESC);
+        if (g_sizes[0]) opt_line(g_sizes);
+        rows_raiders_picture();
+        if (g_one_to_one) opt_disable_next(UI_MENU_UPSCALER_UNUSED);
     }
     static const UiTextId up[] = {UI_MENU_UPSCALER_FSR, UI_MENU_UPSCALER_BILINEAR};
     opt_choice("TOTK_UPSCALER", UI_MENU_UPSCALER, up, 2, UI_MENU_UPSCALER_DESC);
@@ -1420,6 +1463,11 @@ static void perf_picture(const MenuTarget *t, const ImVec4 &c) {
     else if (!rt_game_version)
         snprintf(v[2], sizeof v[2], menu_text(UI_MENU_OV_FMT_UPSCALE), scene[0], scene[1], out[0], out[1]);
     else snprintf(v[2], sizeof v[2], menu_text(UI_MENU_OV_FMT_SCENE), scene[0], scene[1], scene[0] * 100.0 / out[0]);
+    int up = gfx_upscaler_state();   // Raiders: FSR 3, FSR 4 or DLSS; with the 3D at full size it only smooths
+    if (up > 0) {
+        size_t at = have ? strlen(v[2]) : 0;
+        snprintf(v[2] + at, sizeof v[2] - at, have ? ", %s" : "%s", upscaler_name(up));
+    }
     if (t->scaler == 2) {
         int s = cfg_int("TOTK_SHARPNESS");
         snprintf(v[3], sizeof v[3], menu_text(UI_MENU_OV_FMT_FSR), s < 0 ? 0 : s > 100 ? 100 : s);
@@ -1546,6 +1594,15 @@ static void perf_draw(const MenuTarget *t, float scale) {
     dl->AddText(ImVec2(p.x + pad, p.y + pad), IM_COL32(255, 255, 255, 235), text);
 }
 
+static void sizes_note(const MenuTarget *t) {
+    unsigned out[2], scene[2];
+    if (!t->image_w || !t->image_h) return;
+    if (raiders_scene_full() || !res_sizes(out, scene)) scene[0] = (unsigned)t->image_w, scene[1] = (unsigned)t->image_h;
+    snprintf(g_sizes, sizeof g_sizes, menu_text(UI_MENU_SIZES), scene[0], scene[1], (unsigned)t->image_w, (unsigned)t->image_h,
+             t->width, t->height);
+    g_one_to_one = !t->scaler;
+}
+
 extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const char **shot) {
     *shot = NULL;
     if (!g_test.parsed) test_parse();
@@ -1553,6 +1610,7 @@ extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const cha
     if (g_perf_save.exchange(0)) cfg_save();
     cheat_ink_poll_cfg();
     perf_tick(t);
+    if (raiders()) sizes_note(t);
     // The PC prompts follow the key bindings: looked at once at the first frame and after each settings change.
     static unsigned binds_ver = ~0u;
     if (cfg_version() != binds_ver) {

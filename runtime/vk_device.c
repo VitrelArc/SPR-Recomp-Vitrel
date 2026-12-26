@@ -104,7 +104,7 @@ static int create_instance(void) {
         g_vk.has_swapchain_colorspace = 1;
         ext[n_ext++] = VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME;
     }
-    if (vk_dlss_wanted()) {   // upscaler = dlss: what NVIDIA NGX asks for (vk_dlss.c), where the loader offers it
+    if (vk_dlss_prepare()) {   // upscaler = dlss: what NVIDIA NGX asks for (vk_dlss.c), where the loader offers it
         const char *dx[16];
         int nd = vk_dlss_instance_exts(dx, 16);
         for (int i = 0; i < nd && n_ext < 26; i++)
@@ -403,7 +403,7 @@ static int create_device(void) {
     // upscaler = dlss on an NVIDIA GPU: the device extensions NVIDIA NGX asks for (vk_dlss.c), where the device has
     // them, after the two above that n_ext -= 2 may take back. VK_EXT_buffer_device_address stays out when the core
     // bufferDeviceAddress feature is on: both together are invalid (VUID-VkDeviceCreateInfo-pNext-04748).
-    if (vk_dlss_wanted() && g_vk.props.vendorID == 0x10de) {
+    if (vk_dlss_prepare() && g_vk.props.vendorID == 0x10de) {
         const char *dx[16];
         int nd = vk_dlss_device_exts(dx, 16);
         for (int i = 0; i < nd && n_ext < 48; i++)

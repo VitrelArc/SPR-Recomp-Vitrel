@@ -14,5 +14,5 @@ void main() {
     // Another surface, or a hole the game's fragment shader cut. The same samples were drawn, so little slack is needed.
     if (abs(seen - dist) > 0.01 + 0.002 * dist || prev.z <= 1e-6) discard;
     vec2 n = prev.xy / prev.z;
-    motion = vec2((n.x + 1.0) * 0.5 * v.x, (1.0 - n.y) * 0.5 * v.y) - gl_FragCoord.xy;
+    motion = vec2((n.x + 1.0) * 0.5 * v.x, (1.0 - n.y) * 0.5 * v.y) - (gl_FragCoord.xy - r[9].xy);   // without the jitter
 }

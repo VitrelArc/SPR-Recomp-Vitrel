@@ -306,13 +306,15 @@ static float want_depth[W * H], want[W * H][2];
 static int who[W * H];
 
 // The nearest surface of every pixel, its depth and where it was a frame ago.
+static float jitter[2];   // what an upscaler moves the scene by in this frame; no part of the motion
+
 static void draw_on_cpu(const Thing *t, int id, const double vp[2][16]) {
     for (int i = 0; i < IDX; i += 3) {
         double c[3][4], q[3][4], x[3], y[3];
         for (int k = 0; k < 3; k++) {
             const Vtx *v = &verts[t->box * VERTS + idx[i + k]];
             clip_of(t, vp[1], 1, v, c[k]), clip_of(t, vp[0], 0, v, q[k]);
-            x[k] = (c[k][0] / c[k][3] + 1) * W / 2, y[k] = (1 - c[k][1] / c[k][3]) * H / 2;
+            x[k] = (c[k][0] / c[k][3] + 1) * W / 2 + jitter[0], y[k] = (1 - c[k][1] / c[k][3]) * H / 2 + jitter[1];
         }
         double area = (x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0]);
         if (area >= 0) continue;   // y down: seen from behind
@@ -331,7 +333,8 @@ static void draw_on_cpu(const Thing *t, int id, const double vp[2][16]) {
                 int at = py * W + px;
                 if (d >= want_depth[at]) continue;
                 want_depth[at] = d, who[at] = id;
-                want[at][0] = (float)((l[0] / l[3] + 1) * W / 2 - X), want[at][1] = (float)((1 - l[1] / l[3]) * H / 2 - Y);
+                want[at][0] = (float)((l[0] / l[3] + 1) * W / 2 - (X - jitter[0]));
+                want[at][1] = (float)((1 - l[1] / l[3]) * H / 2 - (Y - jitter[1]));
             }
     }
 }
@@ -343,7 +346,10 @@ static float half(uint16_t h) {
 }
 
 int main(int argc, char **argv) {
-    int validation = !(argc > 1 && !strcmp(argv[1], "--no-validation"));
+    int validation = 1;
+    for (int i = 1; i < argc; i++)
+        if (!strcmp(argv[i], "--no-validation")) validation = 0;
+        else if (!strcmp(argv[i], "--jitter")) jitter[0] = 0.4375f, jitter[1] = -0.3125f;
     if (!make_device(validation)) return printf("SKIP: no discrete GPU\n"), 77;
 
     for (int b = 0; b < BOXES; b++)
@@ -443,7 +449,7 @@ int main(int argc, char **argv) {
         game_draw(ex.cb, motion.view, vb.buf, scratch_buf.buf);
         full_barrier(ex.cb, NULL);
         bound_pipe = VK_NULL_HANDLE;
-        vk_object_motion_record(&ex, (uint64_t)f + 7, &(VkObjectMotionPass){motion.view, depth.view, nearest, W, H, 0.2f, 2000.0f, vp[f], vp[0]}, f);
+        vk_object_motion_record(&ex, (uint64_t)f + 7, &(VkObjectMotionPass){motion.view, depth.view, nearest, W, H, 0.2f, 2000.0f, {jitter[0], jitter[1]}, vp[f], vp[0]}, f);
         if (f) {
             full_barrier(ex.cb, NULL);
             VkBufferImageCopy r = {.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, .imageExtent = {W, H, 1}};

@@ -16,6 +16,9 @@
 // Get int* 11). No NVIDIA header or binary is in this repository: the few declarations below carry the values of
 // NVIDIA's DLSS SDK 310.9 (nvsdk_ngx_defs.h, nvsdk_ngx_defs_vk.h, nvsdk_ngx_params.h).
 //
+// Splatoon Raiders does not take this file's inputs: vk_upscale.c hands over the picture, depth, motion vectors and jitter
+// it also gives to FSR (vk_dlss_open, vk_dlss_upscale, at the end). NGX itself is the same.
+//
 // Derived from the NGX-direct DLSS path of the Shadow of the Colossus PC fork (namespace Ngx in
 // gpu/shadps4/video_core/renderer_vulkan/vk_dlssg.cpp, https://github.com/Lucas-blip-png/ShadowOfTheColossus-PC
 // @ 7184fb84e341b24fff824b6fc16d3341fda41828, GPL-2.0-or-later), rewritten in C for this runtime. halton, next_jitter
@@ -29,6 +32,7 @@
 #include "cfg.h"
 #include "host.h"
 #include "vk.h"
+#include "vk_dlss.h"
 #include "vk_exec.h"
 
 #ifdef _WIN32
@@ -40,7 +44,7 @@ typedef uint32_t NgxResult;
 #define NGX_FAILED(r) (((r) & 0xFFF00000u) == 0xBAD00000u)
 enum { NGX_VERSION_API = 0x15, NGX_FEATURE_SUPER_SAMPLING = 1 };
 enum { Q_MAX_PERF, Q_BALANCED, Q_MAX_QUALITY, Q_ULTRA_PERF, Q_ULTRA_QUALITY, Q_DLAA };
-enum { F_MV_LOW_RES = 1 << 1, F_AUTO_EXPOSURE = 1 << 6 };
+enum { F_HDR = 1 << 0, F_MV_LOW_RES = 1 << 1, F_AUTO_EXPOSURE = 1 << 6 };
 enum { PRESET_L = 12, PRESET_M = 13 };   // NGX render preset hints
 typedef struct NgxParam NgxParam;
 typedef struct NgxHandle NgxHandle;
@@ -76,6 +80,7 @@ static const char **inst_ext, **dev_ext;
 static unsigned n_inst_ext, n_dev_ext;
 static int state;   // 0 not tried, 1 ready, -1 failed (the game's upscaler from then on)
 static NgxParam *params;
+static int stand_in;   // DKB_NGX_CORE
 
 // The feature and its own inputs, made for one input and output size: the motion vectors (written by the motion pass,
 // or cleared to zero) and a zero depth image for frames without the scene's, both in GENERAL.
@@ -138,8 +143,10 @@ static int get_i(NgxParam *p, const char *n) {
     return v;
 }
 
+static int raiders(void) { return !strcmp(rt_game_target, "raiders"); }
+
 static int fail(const char *why) {
-    if (state >= 0) rt_log("dlss: %s; the game's upscaler runs", why);
+    if (state >= 0) rt_log("dlss: %s; %s", why, raiders() ? "FSR 1 instead" : "the game's upscaler runs");
     state = -1;
     return 0;
 }
@@ -147,6 +154,26 @@ static int fail(const char *why) {
 int vk_dlss_wanted(void) {
     static int w = -1;
     if (w < 0) w = !strcmp(cfg_value("TOTK_UPSCALER"), "dlss");
+    return w && state >= 0;
+}
+
+// nvngx_dlss.dll next to the program; dir gets the program's folder.
+static int model_here(wchar_t dir[MAX_PATH + 32]) {
+    DWORD n = GetModuleFileNameW(NULL, dir, MAX_PATH);
+    wchar_t *cut = n ? wcsrchr(dir, L'\\') : NULL;
+    if (!cut) return 0;
+    wcscpy(cut + 1, L"nvngx_dlss.dll");
+    int here = GetFileAttributesW(dir) != INVALID_FILE_ATTRIBUTES;
+    *cut = 0;
+    return here;
+}
+
+// Whether to ask NGX for its extensions, which only the device's creation can enable. In Raiders the setting is live, so
+// the model's file is enough of a sign that DLSS may be chosen later.
+int vk_dlss_prepare(void) {
+    static int w = -1;
+    wchar_t dir[MAX_PATH + 32];
+    if (w < 0) w = raiders() ? !strcmp(cfg_value("TOTK_RAIDERS_UPSCALER"), "dlss") || model_here(dir) : vk_dlss_wanted();
     return w && state >= 0;
 }
 
@@ -166,8 +193,11 @@ static int load(void) {
         DWORD size = MAX_PATH * sizeof(wchar_t);
         found = RegGetValueW(HKEY_LOCAL_MACHINE, keys[i][0], keys[i][1], RRF_RT_REG_SZ, NULL, path, &size) == ERROR_SUCCESS;
     }
-    if (!found) return fail("no NVIDIA NGX core in the registry (no NVIDIA driver?)");
-    wcscat(path, L"\\_nvngx.dll");
+    // DKB_NGX_CORE: a stand-in for NVIDIA's core by its full path (tests/ngx_stand_in.c), to test this file on other GPUs
+    DWORD n = GetEnvironmentVariableW(L"DKB_NGX_CORE", path, MAX_PATH);
+    if (n && n < MAX_PATH) stand_in = 1, rt_log("dlss: a stand-in for NVIDIA's core is used (DKB_NGX_CORE)");
+    else if (!found) return fail("no NVIDIA NGX core in the registry (no NVIDIA driver?)");
+    else wcscat(path, L"\\_nvngx.dll");
     dll = LoadLibraryExW(path, NULL, LOAD_WITH_ALTERED_SEARCH_PATH);
     if (!dll) return fail("the driver's _nvngx.dll does not load");
 #define GET(v, name) (v = (__typeof__(v))(void *)GetProcAddress(dll, name)) != NULL
@@ -189,14 +219,14 @@ static int load(void) {
 }
 
 int vk_dlss_instance_exts(const char **out, int max) {
-    if (!vk_dlss_wanted() || !load()) return 0;
+    if (!vk_dlss_prepare() || !load()) return 0;
     int n = 0;
     for (unsigned i = 0; i < n_inst_ext && n < max; i++) out[n++] = inst_ext[i];
     return n;
 }
 
 int vk_dlss_device_exts(const char **out, int max) {
-    if (!vk_dlss_wanted() || !dll) return 0;
+    if (!vk_dlss_prepare() || !dll) return 0;
     int n = 0;
     for (unsigned i = 0; i < n_dev_ext && n < max; i++) out[n++] = dev_ext[i];
     return n;
@@ -205,16 +235,11 @@ int vk_dlss_device_exts(const char **out, int max) {
 // After the device, at the first upscale: NGX initialised and DLSS Super Resolution available.
 static int init(void) {
     if (state) return state > 0;
-    if (!dll) return fail("the NGX core was not loaded before the device");
+    if (!dll) return fail("the NGX core was not loaded with the program: start it again with DLSS chosen");
     VkCtx *c = vk_ctx();
-    if (c->props.vendorID != 0x10de) return fail("the Vulkan device is not an NVIDIA GPU");
+    if (c->props.vendorID != 0x10de && !stand_in) return fail("the Vulkan device is not an NVIDIA GPU");
     wchar_t dir[MAX_PATH + 32];
-    DWORD n = GetModuleFileNameW(NULL, dir, MAX_PATH);
-    wchar_t *cut = n ? wcsrchr(dir, L'\\') : NULL;
-    if (!cut) return fail("the executable's folder is unknown");
-    wcscpy(cut + 1, L"nvngx_dlss.dll");
-    if (GetFileAttributesW(dir) == INVALID_FILE_ATTRIBUTES) return fail("nvngx_dlss.dll is not next to dkb.exe");
-    *cut = 0;
+    if (!model_here(dir)) return fail("nvngx_dlss.dll is not next to the program");
     // 231313132: the application id of NVIDIA's DLSS samples, for applications without their own. The data path is
     // where NGX looks for nvngx_dlss.dll first and writes its logs.
     NgxResult r = ngx_init(231313132ull, dir, c->instance, c->phys, c->device, vkGetInstanceProcAddr,
@@ -481,6 +506,66 @@ static int quality(uint32_t w, uint32_t ow) {
     return s < 1.1f ? Q_DLAA : s < 1.6f ? Q_MAX_QUALITY : s < 1.85f ? Q_BALANCED : s < 2.5f ? Q_MAX_PERF : Q_ULTRA_PERF;
 }
 
+// Puts a replaced feature aside until the submission of fence is done; 0 when every place is taken.
+static int retire(NgxHandle **h, uint64_t fence) {
+    int i = 0;
+    reap();
+    while (i < GRAVE && grave[i].h) i++;
+    if (i == GRAVE) return 0;
+    grave[i].h = *h, grave[i].fence = fence;
+    *h = NULL;
+    return 1;
+}
+
+// Creates a feature into *h, recorded by NGX into cb on this thread: everything queued for the recorder goes first.
+static NgxResult create(VkCommandBuffer cb, uint32_t w, uint32_t h, uint32_t ow, uint32_t oh, int flags, NgxHandle **out) {
+    int q = quality(w, ow);
+    set_u(params, "CreationNodeMask", 1);
+    set_u(params, "VisibilityNodeMask", 1);
+    set_u(params, "Width", w);
+    set_u(params, "Height", h);
+    set_u(params, "OutWidth", ow);
+    set_u(params, "OutHeight", oh);
+    set_i(params, "PerfQualityValue", q);
+    set_i(params, "DLSS.Feature.Create.Flags", flags);
+    set_i(params, "DLSS.Enable.Output.Subrects", 0);
+    // DLSS 4.5's second transformer model (preset M) in every mode but Ultra Performance, which has its own (L).
+    set_u(params, "DLSS.Hint.Render.Preset.DLAA", PRESET_M);
+    set_u(params, "DLSS.Hint.Render.Preset.Quality", PRESET_M);
+    set_u(params, "DLSS.Hint.Render.Preset.Balanced", PRESET_M);
+    set_u(params, "DLSS.Hint.Render.Preset.Performance", PRESET_M);
+    set_u(params, "DLSS.Hint.Render.Preset.UltraPerformance", PRESET_L);
+    rec_drain();
+    NgxResult r = ngx_create(vk_ctx()->device, cb, NGX_FEATURE_SUPER_SAMPLING, params, out);
+    if (NGX_FAILED(r) || !*out) {
+        *out = NULL;
+        return NGX_FAILED(r) ? r : 0xBAD00000u;
+    }
+    static const char *const names[] = {"Performance", "Balanced", "Quality", "Ultra Performance", "Ultra Quality", "DLAA"};
+    rt_log("dlss: %s %ux%u -> %ux%u%s, preset %s", names[q], w, h, ow, oh, flags & F_HDR ? " HDR" : "", q == Q_ULTRA_PERF ? "L" : "M");
+    return r;
+}
+
+static NgxResult evaluate(VkCommandBuffer cb, NgxHandle *f, NgxResourceVk *color, NgxResourceVk *output, NgxResourceVk *depth,
+                          NgxResourceVk *mv, float jx, float jy, int reset, uint32_t w, uint32_t h) {
+    set_ptr(params, "Color", color);
+    set_ptr(params, "Output", output);
+    set_ptr(params, "Depth", depth);
+    set_ptr(params, "MotionVectors", mv);
+    set_f(params, "Jitter.Offset.X", jx);
+    set_f(params, "Jitter.Offset.Y", jy);
+    set_f(params, "Sharpness", 0.0f);
+    set_i(params, "Reset", reset);
+    set_f(params, "MV.Scale.X", 1.0f);
+    set_f(params, "MV.Scale.Y", 1.0f);
+    set_u(params, "DLSS.Render.Subrect.Dimensions.Width", w);
+    set_u(params, "DLSS.Render.Subrect.Dimensions.Height", h);
+    set_f(params, "DLSS.Pre.Exposure", 1.0f);
+    set_f(params, "DLSS.Exposure.Scale", 1.0f);
+    rec_drain();   // the images are in GENERAL; the caller's full barrier comes before this
+    return ngx_eval(cb, f, params, NULL);
+}
+
 // A feature for w x h -> ow x oh, recorded into cb. A dynamic resolution change makes the game render into a new
 // texture of another size, and every new size recreates the feature here: a hitch of a few milliseconds each time.
 // ponytail: one feature per size; create it once at the largest render size and pass the size per frame through
@@ -490,47 +575,23 @@ static int feature(VkCommandBuffer cb, uint64_t fence, uint32_t w, uint32_t h, u
     if (F.h && F.w == w && F.h_ == h && F.ow == ow && F.oh == oh) return 1;
     reap();
     if (F.h) {
-        int i = 0;
-        while (i < GRAVE && grave[i].h) i++;
-        if (i == GRAVE) return 0;   // every slot still in flight: the game's upscaler this frame, a new try next frame
-        grave[i].h = F.h, grave[i].fence = fence;
-        F.h = NULL;
+        if (!retire(&F.h, fence)) return 0;   // every slot still in flight: the game's upscaler this frame, a new try next frame
         drop_inputs();
     }
-    int q = quality(w, ow);
-    set_u(params, "CreationNodeMask", 1);
-    set_u(params, "VisibilityNodeMask", 1);
-    set_u(params, "Width", w);
-    set_u(params, "Height", h);
-    set_u(params, "OutWidth", ow);
-    set_u(params, "OutHeight", oh);
-    set_i(params, "PerfQualityValue", q);
-    set_i(params, "DLSS.Feature.Create.Flags", F_MV_LOW_RES | F_AUTO_EXPOSURE);
-    set_i(params, "DLSS.Enable.Output.Subrects", 0);
-    // DLSS 4.5's second transformer model (preset M) in every mode but Ultra Performance, which has its own (L).
-    set_u(params, "DLSS.Hint.Render.Preset.DLAA", PRESET_M);
-    set_u(params, "DLSS.Hint.Render.Preset.Quality", PRESET_M);
-    set_u(params, "DLSS.Hint.Render.Preset.Balanced", PRESET_M);
-    set_u(params, "DLSS.Hint.Render.Preset.Performance", PRESET_M);
-    set_u(params, "DLSS.Hint.Render.Preset.UltraPerformance", PRESET_L);
     if (!zero_image(cb, VK_FORMAT_R16G16_SFLOAT, w, h, VK_IMAGE_USAGE_STORAGE_BIT, &F.mv, &F.mv_a, &F.mv_v) ||
         !zero_image(cb, VK_FORMAT_R32_SFLOAT, w, h, 0, &F.depth, &F.depth_a, &F.depth_v)) {
         drop_inputs();
         return fail("its zero motion-vector and depth images could not be made");
     }
-    rec_drain();   // NGX records into cb on this thread: everything queued for the recorder first
-    NgxResult r = ngx_create(vk_ctx()->device, cb, NGX_FEATURE_SUPER_SAMPLING, params, &F.h);
-    if (NGX_FAILED(r) || !F.h) {
+    NgxResult r = create(cb, w, h, ow, oh, F_MV_LOW_RES | F_AUTO_EXPOSURE, &F.h);
+    if (NGX_FAILED(r)) {
         char why[96];
         snprintf(why, sizeof why, "creating DLSS %ux%u -> %ux%u failed (%#x)", w, h, ow, oh, r);
-        F.h = NULL;
         drop_inputs();
         fail(why);
         return -1;
     }
     F.w = w, F.h_ = h, F.ow = ow, F.oh = oh, F.fresh = 1;
-    static const char *const names[] = {"Performance", "Balanced", "Quality", "Ultra Performance", "Ultra Quality", "DLAA"};
-    rt_log("dlss: %s %ux%u -> %ux%u, preset %s", names[q], w, h, ow, oh, q == Q_ULTRA_PERF ? "L" : "M");
     return 1;
 }
 
@@ -594,22 +655,7 @@ int vk_dlss_record(VkCommandBuffer cb, uint64_t fence, const VkTexImage *in, con
     } else {
         mv_zero(cb);
     }
-    set_ptr(params, "Color", &color);
-    set_ptr(params, "Output", &output);
-    set_ptr(params, "Depth", &depth);
-    set_ptr(params, "MotionVectors", &mv);
-    set_f(params, "Jitter.Offset.X", jx);
-    set_f(params, "Jitter.Offset.Y", jy);
-    set_f(params, "Sharpness", 0.0f);
-    set_i(params, "Reset", reset);
-    set_f(params, "MV.Scale.X", 1.0f);
-    set_f(params, "MV.Scale.Y", 1.0f);
-    set_u(params, "DLSS.Render.Subrect.Dimensions.Width", w);
-    set_u(params, "DLSS.Render.Subrect.Dimensions.Height", h);
-    set_f(params, "DLSS.Pre.Exposure", 1.0f);
-    set_f(params, "DLSS.Exposure.Scale", 1.0f);
-    rec_drain();   // the game's images are in GENERAL (vk_texture.c); the caller's full barrier comes before this
-    NgxResult r = ngx_eval(cb, F.h, params, NULL);
+    NgxResult r = evaluate(cb, F.h, &color, &output, &depth, &mv, jx, jy, reset, w, h);
     vk_defer_view(iv), vk_defer_view(ov);
     if (NGX_FAILED(r)) {
         char why[64];
@@ -643,11 +689,45 @@ int vk_dlss_record(VkCommandBuffer cb, uint64_t fence, const VkTexImage *in, con
     return 1;
 }
 
+// ---- Splatoon Raiders: the inputs of vk_frame_inputs.c
+
+static struct { NgxHandle *h; uint32_t w, h_, ow, oh; int hdr; } R;
+
+int vk_dlss_open(void) { return state >= 0 && init(); }
+
+int vk_dlss_upscale(VkCommandBuffer cb, uint64_t fence, const VkFrameInputs *in, const VkInputImage *color,
+                    const VkInputImage *out, int hdr, int reset) {
+    const uint32_t w = in->depth.w, h = in->depth.h, ow = out->w, oh = out->h;
+    char why[96];
+    if (!R.h || R.w != w || R.h_ != h || R.ow != ow || R.oh != oh || R.hdr != hdr) {
+        if (R.h && !retire(&R.h, fence)) return 0;
+        NgxResult r = create(cb, w, h, ow, oh, F_MV_LOW_RES | F_AUTO_EXPOSURE | (hdr ? F_HDR : 0), &R.h);
+        if (NGX_FAILED(r)) {
+            snprintf(why, sizeof why, "creating DLSS %ux%u -> %ux%u failed (%#x)", w, h, ow, oh, r);
+            return fail(why);
+        }
+        R.w = w, R.h_ = h, R.ow = ow, R.oh = oh, R.hdr = hdr;
+        reset = 1;
+        full_barrier(cb);
+        rec_drain();
+    }
+    const VkImageSubresourceRange rg = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    NgxResourceVk c = {color->view, color->image, rg, color->format, color->w, color->h, 0, 0};
+    NgxResourceVk o = {out->view, out->image, rg, out->format, ow, oh, 0, 1};
+    NgxResourceVk d = {in->depth.view, in->depth.image, rg, in->depth.format, w, h, 0, 0};
+    NgxResourceVk m = {in->motion.view, in->motion.image, rg, in->motion.format, w, h, 0, 0};
+    NgxResult r = evaluate(cb, R.h, &c, &o, &d, &m, in->jitter[0], in->jitter[1], reset, w, h);
+    if (!NGX_FAILED(r)) return 1;
+    snprintf(why, sizeof why, "evaluating DLSS failed (%#x)", r);
+    return fail(why);
+}
+
 void vk_dlss_release(void) {   // device idle
     if (!params) return;   // NGX never initialised
     for (int i = 0; i < GRAVE; i++)
         if (grave[i].h) ngx_release(grave[i].h), grave[i].h = NULL;
     if (F.h) ngx_release(F.h), F.h = NULL;
+    if (R.h) ngx_release(R.h), R.h = NULL;
     VkCtx *c = vk_ctx();
     if (c) {
         if (F.mv_v) vkDestroyImageView(c->device, F.mv_v, NULL);
@@ -668,6 +748,17 @@ void vk_dlss_release(void) {   // device idle
 #else   // NGX is Windows-only here
 
 int vk_dlss_wanted(void) { return 0; }
+int vk_dlss_prepare(void) { return 0; }
+int vk_dlss_open(void) {
+    static int said;
+    if (!said++) rt_log("dlss: only on Windows; FSR 1 instead");
+    return 0;
+}
+int vk_dlss_upscale(VkCommandBuffer cb, uint64_t fence, const VkFrameInputs *in, const VkInputImage *color,
+                    const VkInputImage *out, int hdr, int reset) {
+    (void)cb, (void)fence, (void)in, (void)color, (void)out, (void)hdr, (void)reset;
+    return 0;
+}
 int vk_dlss_instance_exts(const char **out, int max) { (void)out, (void)max; return 0; }
 int vk_dlss_device_exts(const char **out, int max) { (void)out, (void)max; return 0; }
 int vk_dlss_record(VkCommandBuffer cb, uint64_t fence, const VkTexImage *in, const VkTexImage *out) {

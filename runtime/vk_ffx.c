@@ -21,11 +21,9 @@
 #include "platform/platform.h"
 
 #ifdef _WIN32
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
+#include "vk_ffx_api.h"
 #pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunknown-pragmas"   // AMD's own warning pragmas, for other compilers
-#include "third_party/fidelityfx/api/include/vk/ffx_api_vk.h"
+#pragma clang diagnostic ignored "-Wunknown-pragmas"
 #include "third_party/fidelityfx/framegeneration/include/ffx_framegeneration.h"
 #pragma clang diagnostic pop
 
@@ -45,11 +43,7 @@ typedef struct {
 } Context;
 
 static struct {
-    PfnFfxCreateContext create;
-    PfnFfxDestroyContext destroy;
-    PfnFfxConfigure configure;
-    PfnFfxQuery query;
-    PfnFfxDispatch dispatch;
+    const FfxApi *api;
     int loaded;              // the DLLs were looked for: 1 found, -1 not
     uint64_t id[5];          // AMD's id of versions 3 and 4; 0: not here, or it failed
     char name[5][32];
@@ -65,57 +59,11 @@ static struct {
 enum { SAY_NO4 = 1, SAY_NONE = 2, SAY_FULL = 4 };
 
 static int load(void) {
-    static const wchar_t *const names[] = {L"amd_fidelityfx_framegeneration_vk.dll", L"amd_fidelityfx_loader_vk.dll"};
-    wchar_t dir[MAX_PATH], path[MAX_PATH + 64];
-    DWORD n = GetModuleFileNameW(NULL, dir, MAX_PATH);
-    wchar_t *end = n && n < MAX_PATH ? wcsrchr(dir, L'\\') : NULL;
-    if (!end) return 0;
-    *end = 0;
-    HMODULE dll = NULL;
-    // By full path only, never from the current folder or PATH. The loader takes a DLL that is loaded already, so the one
-    // it needs goes first. What they import may come from their own folder or from Windows.
-    for (int i = 0; i < 2; i++) {
-        _snwprintf(path, MAX_PATH + 64, L"%ls\\fsr\\%ls", dir, names[i]);
-        if (GetFileAttributesW(path) == INVALID_FILE_ATTRIBUTES) {
-            rt_log("fg: fsr: %ls is not in the folder \"fsr\" next to the program", names[i]);
-            return 0;
-        }
-        dll = LoadLibraryExW(path, NULL, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
-        if (!dll) {
-            rt_log("fg: fsr: %ls could not be loaded (Windows error %lu; 126: a DLL it needs is missing, for AMD's that is the "
-                   "Visual C++ runtime)", names[i], GetLastError());
-            return 0;
-        }
-    }
-    F.create = (PfnFfxCreateContext)(void *)GetProcAddress(dll, "ffxCreateContext");
-    F.destroy = (PfnFfxDestroyContext)(void *)GetProcAddress(dll, "ffxDestroyContext");
-    F.configure = (PfnFfxConfigure)(void *)GetProcAddress(dll, "ffxConfigure");
-    F.query = (PfnFfxQuery)(void *)GetProcAddress(dll, "ffxQuery");
-    F.dispatch = (PfnFfxDispatch)(void *)GetProcAddress(dll, "ffxDispatch");
-    if (!F.create || !F.destroy || !F.configure || !F.query || !F.dispatch) {
-        rt_log("fg: fsr: amd_fidelityfx_loader_vk.dll lacks the functions this program calls");
+    F.api = vk_ffx_api(L"amd_fidelityfx_framegeneration_vk.dll", "fg: fsr");
+    if (!F.api) return 0;
+    if (!vk_ffx_versions(F.api, F.c, FFX_API_CREATE_CONTEXT_DESC_TYPE_FRAMEGENERATION, F.id, F.name)) {
+        rt_log("fg: fsr: no frame generation for this GPU in AMD's DLL");
         return 0;
-    }
-    // Which versions the DLL has for this GPU: 4 is listed only where it runs. The first call asks for the number.
-    VkDeviceContext dev = {F.c->device, F.c->phys, vkGetDeviceProcAddr};
-    uint64_t count = 0, ids[16];
-    const char *vname[16];
-    struct ffxQueryDescGetVersions q = {.header.type = FFX_API_QUERY_DESC_TYPE_GET_VERSIONS,
-                                        .createDescType = FFX_API_CREATE_CONTEXT_DESC_TYPE_FRAMEGENERATION,
-                                        .device = &dev, .outputCount = &count};
-    ffxReturnCode_t r = F.query(NULL, &q.header);
-    if (count > 16) count = 16;
-    q.versionIds = ids, q.versionNames = vname;
-    if (r == FFX_API_RETURN_OK && count) r = F.query(NULL, &q.header);
-    if (r != FFX_API_RETURN_OK || !count) {
-        rt_log("fg: fsr: no frame generation for this GPU in AMD's DLL (%u)", (unsigned)r);
-        return 0;
-    }
-    for (uint64_t i = 0; i < count && i < 16; i++) {
-        int v = vname[i] && vname[i][1] == '.' ? vname[i][0] - '0' : 0;
-        if ((v != 3 && v != 4) || F.id[v]) continue;   // the newest comes first
-        F.id[v] = ids[i];
-        snprintf(F.name[v], sizeof F.name[v], "%s", vname[i]);
     }
     rt_log("fg: fsr: AMD's DLL has FSR 3: %s, FSR 4: %s", F.id[3] ? F.name[3] : "no", F.id[4] ? F.name[4] : "not for this GPU");
     return 1;
@@ -149,7 +97,7 @@ static void worker(void *arg) {
                                                 .deviceContext = {F.c->device, F.c->phys, vkGetDeviceProcAddr}};
         x->pick = (struct ffxOverrideVersion){.header = {FFX_API_DESC_TYPE_OVERRIDE_VERSION, NULL}, .versionId = F.id[v]};
         uint64_t t0 = plat_now_ns();
-        ffxReturnCode_t r = F.create(&x->ctx, &x->desc.header, NULL);
+        ffxReturnCode_t r = F.api->create(&x->ctx, &x->desc.header, NULL);
         if (r == FFX_API_RETURN_OK) {
             x->ready = 1;
             rt_log("fg: fsr: FSR %s ready at %ux%u%s (%.1f s)", F.name[v], x->w, x->h, x->hdr ? " HDR" : "", (double)(plat_now_ns() - t0) / 1e9);
@@ -176,7 +124,7 @@ static void drop3(VkCtx *c, int idle) {
         vk_queue_unlock();
     }
     if (F.cur == &F.v3) F.cur = NULL, F.cur_v = 0;
-    F.destroy(&F.v3.ctx, NULL);
+    F.api->destroy(&F.v3.ctx, NULL);
     memset(&F.v3, 0, sizeof F.v3);
 }
 
@@ -226,13 +174,6 @@ int vk_ffx_open(VkCtx *c, int want, uint32_t w, uint32_t h, VkFormat fmt, uint32
     return 0;
 }
 
-static struct FfxApiResource resource(VkImage img, uint32_t format, uint32_t w, uint32_t h, uint32_t usage) {
-    // "unordered access" is AMD's name for GENERAL: its code moves the image out of that layout and back
-    return (struct FfxApiResource){.resource = (void *)img, .state = FFX_API_RESOURCE_STATE_UNORDERED_ACCESS,
-                                   .description = {.type = FFX_API_RESOURCE_TYPE_TEXTURE2D, .format = format, .width = w,
-                                                   .height = h, .depth = 1, .mipCount = 1, .usage = usage}};
-}
-
 int vk_ffx_record(VkCommandBuffer cb, const VkFrameInputs *in, VkImage color, VkImage made, float ms, int reset) {
     Context *x = F.cur;
     if (!x) return 0;
@@ -242,30 +183,30 @@ int vk_ffx_record(VkCommandBuffer cb, const VkFrameInputs *in, VkImage color, Vk
     struct ffxConfigureDescFrameGeneration cfg = {
         .header.type = FFX_API_CONFIGURE_DESC_TYPE_FRAMEGENERATION, .frameGenerationEnabled = true,
         .flags = FFX_FRAMEGENERATION_FLAG_NO_SWAPCHAIN_CONTEXT_NOTIFY, .generationRect = all, .frameID = frame};
-    if (vk_ffx_hudless_ok(in, x->w, x->h, x->hdr ? VK_FORMAT_A2B10G10R10_UNORM_PACK32 : VK_FORMAT_R8G8B8A8_UNORM)) cfg.HUDLessColor = resource(in->hudless.image, rgba, x->w, x->h, ro);
+    if (vk_ffx_hudless_ok(in, x->w, x->h, x->hdr ? VK_FORMAT_A2B10G10R10_UNORM_PACK32 : VK_FORMAT_R8G8B8A8_UNORM)) cfg.HUDLessColor = vk_ffx_image(in->hudless.image, rgba, x->w, x->h, ro);
     struct ffxDispatchDescFrameGenerationPrepareV2 prep = {
         .header.type = FFX_API_DISPATCH_DESC_TYPE_FRAMEGENERATION_PREPARE_V2, .frameID = frame,
         .flags = FFX_FRAMEGENERATION_FLAG_NO_SWAPCHAIN_CONTEXT_NOTIFY, .commandList = cb,
         .renderSize = {in->depth.w, in->depth.h}, .jitterOffset = {in->jitter[0], in->jitter[1]}, .motionVectorScale = {1, 1},
         .frameTimeDelta = ms, .reset = reset != 0, .cameraNear = in->near_z, .cameraFar = in->far_z,
         .cameraFovAngleVertical = in->fov_y, .viewSpaceToMetersFactor = 1,
-        .depth = resource(in->depth.image, FFX_API_SURFACE_FORMAT_R32_FLOAT, in->depth.w, in->depth.h, ro),
-        .motionVectors = resource(in->motion.image, FFX_API_SURFACE_FORMAT_R16G16_FLOAT, in->motion.w, in->motion.h, ro)};
+        .depth = vk_ffx_image(in->depth.image, FFX_API_SURFACE_FORMAT_R32_FLOAT, in->depth.w, in->depth.h, ro),
+        .motionVectors = vk_ffx_image(in->motion.image, FFX_API_SURFACE_FORMAT_R16G16_FLOAT, in->motion.w, in->motion.h, ro)};
     memcpy(prep.cameraPosition, in->pos, sizeof in->pos);
     memcpy(prep.cameraUp, in->up, sizeof in->up);
     memcpy(prep.cameraRight, in->right, sizeof in->right);
     memcpy(prep.cameraForward, in->forward, sizeof in->forward);
     ffxDispatchDescFrameGeneration gen = {
         .header.type = FFX_API_DISPATCH_DESC_TYPE_FRAMEGENERATION, .commandList = cb,
-        .presentColor = resource(color, rgba, x->w, x->h, ro),
-        .outputs = {resource(made, rgba, x->w, x->h, FFX_API_RESOURCE_USAGE_UAV)}, .numGeneratedFrames = 1, .reset = reset != 0,
+        .presentColor = vk_ffx_image(color, rgba, x->w, x->h, ro),
+        .outputs = {vk_ffx_image(made, rgba, x->w, x->h, FFX_API_RESOURCE_USAGE_UAV)}, .numGeneratedFrames = 1, .reset = reset != 0,
         .backbufferTransferFunction = x->hdr ? FFX_API_BACKBUFFER_TRANSFER_FUNCTION_PQ : FFX_API_BACKBUFFER_TRANSFER_FUNCTION_SRGB,
         .minMaxLuminance = {0, x->hdr ? (float)cfg_double("TOTK_HDR_PEAK_NITS") : 200},
         .generationRect = all, .frameID = frame};
     const char *what = "configure";
-    ffxReturnCode_t r = F.configure(&x->ctx, &cfg.header);
-    if (r == FFX_API_RETURN_OK) what = "prepare", r = F.dispatch(&x->ctx, &prep.header);
-    if (r == FFX_API_RETURN_OK) what = "generate", r = F.dispatch(&x->ctx, &gen.header);
+    ffxReturnCode_t r = F.api->configure(&x->ctx, &cfg.header);
+    if (r == FFX_API_RETURN_OK) what = "prepare", r = F.api->dispatch(&x->ctx, &prep.header);
+    if (r == FFX_API_RETURN_OK) what = "generate", r = F.api->dispatch(&x->ctx, &gen.header);
     if (r == FFX_API_RETURN_OK) return 1;
     rt_log("fg: fsr: FSR %s failed at %s (%u): off for this session", F.name[F.cur_v], what, (unsigned)r);
     F.id[F.cur_v] = 0;   // the next vk_ffx_open takes another version, or none

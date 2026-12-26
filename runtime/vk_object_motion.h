@@ -15,6 +15,7 @@ typedef struct {
     VkSampler nearest;
     uint32_t w, h;
     float near_z, far_z;
+    float jitter[2];            // the offset the scene was drawn with (VkFrameInputs)
     const double *vp, *last_vp; // row-major view-projections of this frame and the one before
 } VkObjectMotionPass;
 // Draws the vectors of the frame's moving meshes. Outside a pass. The caller makes the replay bind its state again.

@@ -21,7 +21,10 @@ def main():
     exe = out / 'object_motion.exe'
     subprocess.run([args.cc, '-std=gnu11', '-O2', '-Wall', '-Wextra', '-Werror', '-I', ROOT / 'runtime', '-I', vma,
                     ROOT / 'tests/object_motion.c', '-o', exe, '-lvulkan-1'], check=True)
-    code = subprocess.run([exe, *(['--no-validation'] if args.no_validation else [])], timeout=60).returncode
+    for jitter in ([], ['--jitter']):   # as drawn without and with an upscaler
+        code = subprocess.run([exe, *jitter, *(['--no-validation'] if args.no_validation else [])], timeout=60).returncode
+        if code:
+            break
     return 0 if code == 77 else code   # 77: no discrete GPU
 
 

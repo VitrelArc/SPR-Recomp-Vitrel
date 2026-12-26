@@ -215,7 +215,7 @@ static void free_all(VkCtx *c) {
 }
 
 static void ask_inputs(int on) {
-    if (S.asked != on) S.asked = on, vk_frame_inputs_want(on);
+    if (S.asked != on) S.asked = on, vk_frame_inputs_want(VK_INPUTS_FRAMEGEN, on);
 }
 
 static int fail(VkCtx *c, const char *what) {

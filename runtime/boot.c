@@ -424,6 +424,7 @@ static void boot_main(void *arg) {
     raiders_camera_init();
     raiders_tick_init();   // raiders_tick.c, TOTK_RAIDERS_TICK
     cheat_ink_init();      // cheat_ink.c, TOTK_INK_OVERRIDE / TOTK_INK_COLOR
+    raiders_3d_init();     // raiders_3d.c, TOTK_RAIDERS_3D
     frame_step_init();
     res_init();
     cb_addr[0] = hostfn_register("<rtld loader_ready>", cb_loader_ready);

@@ -7,7 +7,7 @@ layout(location = 0) in vec3 pos;
 layout(location = 1) in uvec4 bone;
 layout(location = 2) in vec4 weight;
 layout(std430, binding = 0) readonly buffer Rows {
-    vec4 r[];   // 0-3 this frame's view-projection, 4-7 last frame's, 8 width, height, near, far, then the matrices
+    vec4 r[];   // 0-3 this frame's view-projection, 4-7 last frame's, 8 width, height, near, far, 9 jitter x, y, then the matrices
 };
 layout(push_constant) uniform P {
     uint now, before;   // the mesh's first row in this frame's and last frame's matrices

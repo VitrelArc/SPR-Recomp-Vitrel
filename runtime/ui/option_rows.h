@@ -31,11 +31,12 @@ void opt_focus_first(void);
 void opt_focus_key(const char *key);
 // The next row is greyed out like one the environment fixes, with note under its label and in its description.
 // shows_off: a toggle then shows "off", for a setting that does nothing meanwhile; its saved value stays.
-void opt_disable_next(UiTextId note, bool shows_off = false);
+void opt_disable_next(UiTextId note, bool shows_off = false, bool shows_on = false);
 
 // Page text that is not a row: a group heading in the accent colour, a wrapped paragraph (warn: the warning colour).
 void opt_group(UiTextId title);
 void opt_text(UiTextId text, bool warn = false);
+void opt_line(const char *text);   // the same, for a text that is put together
 
 // The return value of every row: true when it changed the setting this frame.
 // inverted: the row shows "on" while the key is 0 (a setting whose key names the opposite).

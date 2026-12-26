@@ -1,8 +1,8 @@
 # DLSS (experimental)
 
 > [!NOTE]
-> Inherited from DKB Recomp and written for Bananza. Not tried with *Splatoon Raiders*, whose own upscaler is replaced
-> by FSR 1 EASU ([raiders-plan.md](raiders-plan.md)).
+> Inherited from DKB Recomp and written for Bananza. *Splatoon Raiders* has a setting of its own, `raiders_upscaler`, which
+> uses the same NGX calls with its own inputs ([raiders-upscaling.md](raiders-upscaling.md)).
 
 `upscaler = dlss` in `totk.ini` (or `DKB_UPSCALER=dlss`) replaces the game's own upscaler, the compute dispatch that
 scales the rendered frame to the output resolution, with NVIDIA DLSS Super Resolution (`runtime/vk_dlss.c`). FSR still

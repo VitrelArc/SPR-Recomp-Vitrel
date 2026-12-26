@@ -686,6 +686,13 @@ def main():
             print(f'Raiders ink color override unavailable: {error}', flush=True)
         else:
             print('Raiders ink color override: all hooks matched', flush=True)
+        import raiders_3d       # the size of the 3D, set raiders3d
+        try:
+            table = raiders_timing.merge(table, raiders_3d.resolve(args.exefs / 'main', mods), mods)
+        except patches.PatchError as error:
+            print(f'Raiders 3D quality modes unavailable: {error}', flush=True)
+        else:
+            print('Raiders 3D quality modes: the size call matched', flush=True)
     patch_header = patches.header_text(table, GENERATED_MARKER)
     if pitch_map:
         patch_header += f'#define RT_RAIDERS_PITCH_MAP {pitch_map:#x}ull\n'

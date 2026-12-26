@@ -151,6 +151,11 @@
 # and keeps FSR for the window; it needs nvngx_dlss.dll next to dkb.exe (docs/dkb-dlss.md) and falls back to the
 # game's upscaler, with a "dlss:" line in the log, when anything is missing.
 # upscaler = fsr
+# Splatoon Raiders: what enlarges the 3D, which the game draws at two thirds of the output (or smooths it, with
+# raiders_3d = full). fsr1 (the default) stretches each frame; fsr3, fsr4 and dlss collect detail over several frames. fsr3 and
+# fsr4 need AMD's upscaler file in the folder "fsr" next to the program, dlss a GeForce RTX and nvngx_dlss.dll next to the
+# program (docs/raiders-upscaling.md); without them fsr1 runs. Changes while the game runs take effect at once.
+# raiders_upscaler = fsr1
 # sharpness = 80
 # SMAA 1x anti-aliasing of the final picture: off (the default), low, medium or high. It runs after the picture is scaled to
 # the window (FSR or bilinear) and before the menu is drawn, so the game's HUD is smoothed as well. Changes while the game

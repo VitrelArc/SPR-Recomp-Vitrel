@@ -28,6 +28,7 @@
 #include "tex.h"
 #include "vk.h"
 #include "vk_exec.h"
+#include "vk_upscale.h"
 static void gpuprof_mark(VkExec *ex, uint32_t what);   // DKB_GPU_PROFILE (vk_gpuprof.c)
 static void gp3_pass_end(VkExec *ex);                  // DKB_GPU_PROFILE=3: one timestamp per render pass
 void vk_texture_prefetch_flush(VkCommandBuffer cb);   // vk_texture.c
@@ -675,6 +676,7 @@ void vk_exec_barrier(VkExec *ex) { barrier_to(ex, NULL, NULL, 0); }
 void vk_exec_pass_begin(VkExec *ex) {
     if (ex->in_pass) return;
     resolve_rt(ex);
+    vk_upscale_poll();
     if (vk_frame_inputs_on) vk_frame_inputs_pass(ex);
     // Learned targets (VkTexImage.fb_learned) are attached in the feedback layout
     VkImage want[9];

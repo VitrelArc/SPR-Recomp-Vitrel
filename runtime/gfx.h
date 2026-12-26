@@ -41,6 +41,8 @@ uint64_t gfx_vsync_ticks(void);                            // ticks since start
 uint64_t gfx_vsync_time_ns(uint64_t tick);                 // kern_now_ns() time of a tick (pacing)
 double gfx_window_refresh_hz(void);                        // refresh rate of the window's monitor; 0 unknown
 int gfx_window_hdr10(void);                                // the swapchain is HDR10 now; 0 before one and on SDR
+// Raiders' 3D upscaler (vk_upscale.c) in the last frames: 3 or 4 FSR 3 or 4, 5 DLSS, 0 none of them, -1 the chosen one cannot be had
+int gfx_upscaler_state(void);
 int gfx_window_hdr_display(double *peak, double *white);   // the display's peak and the system's SDR white in nits; 0 unknown
 int gfx_window_os_hdr(void);   // the system's HDR is on for the window's display: 1, off: 0, unknown: -1 (vk_hdr.c)
 int gfx_window_focused(void);                              // the window has the focus (nn::oe's focus state follows it)

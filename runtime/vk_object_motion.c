@@ -23,7 +23,7 @@
 #include "platform/platform.h"
 
 #define RIGID_BLOCK 0x100u
-#define HEAD_ROWS 9u            // rows of object_motion.vert before the matrices
+#define HEAD_ROWS 10u           // rows of object_motion.vert before the matrices
 #define PLACED_ANEW 4.0f        // units in one frame; no thing of the game that keeps its place on the screen is as fast
 #define STILL 1e-5f             // a smaller difference of two matrices is none
 enum { BUCKETS = 1024, MAX_ROWS = 768 };
@@ -335,6 +335,7 @@ static VkDescriptorBufferInfo upload(VkExec *ex, const VkObjectMotionPass *p) {
     float h[HEAD_ROWS][4];
     for (int i = 0; i < 16; i++) h[i / 4][i % 4] = (float)p->vp[i], h[4 + i / 4][i % 4] = (float)p->last_vp[i];
     h[8][0] = (float)p->w, h[8][1] = (float)p->h, h[8][2] = p->near_z, h[8][3] = p->far_z;
+    h[9][0] = p->jitter[0], h[9][1] = p->jitter[1], h[9][2] = h[9][3] = 0;
     memcpy(at, h, sizeof h);
     memcpy(at + sizeof h, now->m, nn);
     memcpy(at + sizeof h + nn, before->m, nb);
@@ -355,7 +356,8 @@ static void begin(VkExec *ex, const VkObjectMotionPass *p, const VkDescriptorBuf
     VkRenderingInfo ri = {.sType = VK_STRUCTURE_TYPE_RENDERING_INFO, .renderArea = {{0, 0}, {p->w, p->h}}, .layerCount = 1,
                           .colorAttachmentCount = 1, .pColorAttachments = &at};
     vkCmdBeginRendering(cb, &ri);
-    VkViewport vp = {0, (float)p->h, (float)p->w, -(float)p->h, 0, 1};   // y as the replay's own viewports
+    // y as the replay's own viewports, moved as the scene's draws were
+    VkViewport vp = {p->jitter[0], (float)p->h + p->jitter[1], (float)p->w, -(float)p->h, 0, 1};
     vkCmdSetViewportWithCount(cb, 1, &vp);
     vkCmdSetScissorWithCount(cb, 1, &ri.renderArea);
     // The pipeline before the descriptors: AMD's driver loses what is pushed while a pipeline of the game, with another

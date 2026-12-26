@@ -29,6 +29,7 @@
 #include "platform/platform.h"
 #include "vk_exec.h"
 #include "vk_object_motion.h"
+#include "vk_upscale.h"
 
 #define CAM_BLOCK 0x3040u
 #define CAM_ROWS 19
@@ -52,7 +53,7 @@ typedef struct {
 
 static PlatMutex lk = PLAT_MUTEX_INIT;   // slot[], against the present thread
 static Slot slot[SLOTS];
-static int want;
+static int want;                         // VK_INPUTS_*
 int vk_frame_inputs_on;                  // wanted, or images are still to be freed: the replay's hooks run
 
 // The replay thread's own.
@@ -66,6 +67,7 @@ static struct {
     VkTexImage ctex;            // its fields, as z
     uint32_t level, layer;
     float cam[CAM_ROWS * 4];
+    float jit[2];               // the offset its draws get (vk_upscale.h)
 } scene;
 static struct {
     int tone;                   // the last pass drew the picture with the scene's depth attached
@@ -75,6 +77,8 @@ static struct {
     VkImage image;              // the picture; w x h
     uint32_t w, h;
     VkTexImage tex;             // its fields vk_exec_target_view reads (a copy, as scene.z)
+    VkTexImage tone_tex;        // the tone mapping's image, which the picture was before an upscaler; gone when image is 0
+    uint64_t upscaled;          // the frame an upscaler of vk_upscale.c made the picture of
 } pic;
 static int objects;                      // TOTK_OBJECT_MOTION, as of the frame being recorded
 static struct { uint64_t frame; uint32_t w, h; double vp[16]; float view[12]; } last;   // the last frame with motion vectors
@@ -82,8 +86,9 @@ static struct { uint64_t frame; uint32_t w, h; double vp[16]; float view[12]; } 
 // The frame being recorded: its present raises the counter.
 static uint64_t this_frame(void) { return __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED) + 1; }
 
-void vk_frame_inputs_want(int on) {
-    __atomic_store_n(&want, on, __ATOMIC_RELAXED);
+void vk_frame_inputs_want(int who, int on) {
+    if (on) __atomic_fetch_or(&want, who, __ATOMIC_RELAXED);
+    else __atomic_fetch_and(&want, ~who, __ATOMIC_RELAXED);
     if (on) __atomic_store_n(&vk_frame_inputs_on, 1, __ATOMIC_RELAXED);
 }
 
@@ -272,7 +277,7 @@ static void record_motion(VkExec *ex, uint64_t frame) {
     uint32_t w = scene.z.width, h = scene.z.height;
     Slot *s = slot_for(frame);
     if (!s || (s->frame == frame && s->made) || !motion_init()) return;
-    if (s->frame) had_picture = s->in.hudless.image != VK_NULL_HANDLE;
+    if (s->frame) had_picture = s->in.hudless.image != VK_NULL_HANDLE || !(want & VK_INPUTS_FRAMEGEN);
     vk_exec_barrier(ex);   // the depth buffer in GENERAL, its writes visible, and earlier reads of the slot's images done
     s->frame = frame, s->made = 0;
     const VkImageUsageFlags use = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
@@ -305,7 +310,7 @@ static void record_motion(VkExec *ex, uint64_t frame) {
     float pc[20] = {0};
     for (int r = 0; r < 4; r++)
         for (int c = 0; c < 4; c++) pc[c * 4 + r] = (float)m[r * 4 + c];   // GLSL mat4: column-major
-    pc[16] = (float)w, pc[17] = (float)h;
+    pc[16] = (float)w, pc[17] = (float)h, pc[18] = scene.jit[0], pc[19] = scene.jit[1];
     VkImageView zv = vk_exec_target_view(&scene.z, scene.zfmt, VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_ASPECT_DEPTH_BIT, scene.level,
                                          scene.layer, 1, 0);
     VkDescriptorImageInfo ii[3] = {{M.samp, zv, VK_IMAGE_LAYOUT_GENERAL},
@@ -324,7 +329,8 @@ static void record_motion(VkExec *ex, uint64_t frame) {
     ex->recorded++;
     if (objects)
         vk_object_motion_record(ex, frame, &(VkObjectMotionPass){.motion = s->motion.view, .depth = zv, .nearest = M.samp, .w = w,
-                                .h = h, .near_z = scene.cam[56], .far_z = scene.cam[57], .vp = vp, .last_vp = was}, !reset);
+                                .h = h, .near_z = scene.cam[56], .far_z = scene.cam[57],
+                                .jitter = {scene.jit[0], scene.jit[1]}, .vp = vp, .last_vp = was}, !reset);
     vk_exec_draw_new_cb();   // the game's next draws and dispatches bind their own state again
     ex->dirty = VK_EXEC_DIRTY_ALL;
 
@@ -332,7 +338,7 @@ static void record_motion(VkExec *ex, uint64_t frame) {
     *in = (VkFrameInputs){.frame = frame, .depth = input(&s->depth, VK_FORMAT_R32_SFLOAT, use, w, h),
                           .motion = input(&s->motion, VK_FORMAT_R16G16_SFLOAT, muse, w, h),
                           .near_z = scene.cam[56], .far_z = scene.cam[57],
-                          .fov_y = 2.0f * atanf(1.0f / scene.cam[33]), .reset = reset};
+                          .jitter = {scene.jit[0], scene.jit[1]}, .fov_y = 2.0f * atanf(1.0f / scene.cam[33]), .reset = reset};
     double pos[3];
     camera_pos(scene.cam, pos);
     for (int i = 0; i < 3; i++) {
@@ -432,6 +438,15 @@ void vk_frame_inputs_draw(const VkExec *ex) {
     scene.zfmt = z->format, scene.level = z->level, scene.layer = z->base_layer;
     scene.frame = frame;
     vk_texture_unlock();
+    vk_upscale_jitter(frame, z->image, z->width, z->height, scene.jit);
+}
+
+// Everything that is tested against the scene's depth moves with it, light volumes and particles included. The passes over
+// the whole screen that test nothing, the tone mapping above all, read the moved picture and stay.
+void vk_frame_inputs_jitter(const VkExec *ex, const VkPipeState *s, float j[2]) {
+    j[0] = j[1] = 0;
+    if ((scene.jit[0] == 0 && scene.jit[1] == 0) || ex->depth.image != scene.z.image || !s->ds.dt || scene.frame != this_frame()) return;
+    j[0] = scene.jit[0], j[1] = scene.jit[1];
 }
 
 void vk_frame_inputs_object(const VkExec *ex, const VkPipeState *s, const VkVertexSource *v) {
@@ -451,6 +466,45 @@ void vk_frame_inputs_upscaled(const VkTexImage *out) {
         pic.image = out->image, pic.w = out->width, pic.h = out->height, pic.tex = *out;
 }
 
+// This frame's inputs, for the replay thread itself.
+static int inputs_of(uint64_t frame, VkFrameInputs *in) {
+    int got = 0;
+    plat_mutex_lock(&lk);
+    for (int i = 0; i < SLOTS && !got; i++)
+        if (slot[i].made && slot[i].frame == frame) *in = slot[i].in, got = 1;
+    plat_mutex_unlock(&lk);
+    return got;
+}
+
+int vk_frame_inputs_upscale(VkExec *ex, const VkTexImage *out) {
+    if (!(__atomic_load_n(&want, __ATOMIC_RELAXED) & VK_INPUTS_UPSCALER)) return 0;
+    const uint64_t frame = this_frame();
+    VkFrameInputs in;
+    vk_texture_lock();
+    if (pic.tone && scene.frame == frame) {   // no pass between the tone mapping's and this
+        pic.tone = 0, pic.waits = 1;
+        plat_mutex_lock(&lk);
+        record_motion(ex, frame);
+        plat_mutex_unlock(&lk);
+    }
+    vk_texture_unlock();
+    if (!pic.waits || !pic.image || scene.frame != frame || !inputs_of(frame, &in)) return 0;
+    if (!vk_upscale_record(ex, &in, scene.z.image, &pic.tone_tex, out)) return 0;
+    pic.upscaled = frame;
+    return 1;
+}
+
+// With the scene at the output's size the game has no upscaler to replace: the picture is worked on where it is, before
+// the HUD comes onto it.
+static void upscale_in_place(VkExec *ex, uint64_t frame) {
+    VkFrameInputs in;
+    if (!(__atomic_load_n(&want, __ATOMIC_RELAXED) & VK_INPUTS_UPSCALER) || pic.upscaled == frame || !pic.image ||
+        pic.w != scene.z.width || pic.h != scene.z.height || !inputs_of(frame, &in))
+        return;
+    const VkTexImage t = pic.tex;
+    if (vk_upscale_record(ex, &in, scene.z.image, &t, &t)) pic.upscaled = frame;
+}
+
 void vk_frame_inputs_pass(VkExec *ex) {
     if (!__atomic_load_n(&want, __ATOMIC_RELAXED)) {   // nobody asks any more: hand the images back, then stay away
         int left = 0;
@@ -459,7 +513,7 @@ void vk_frame_inputs_pass(VkExec *ex) {
             if (slot[i].taken) left = 1;
             else drop_slot(&slot[i]);
         plat_mutex_unlock(&lk);
-        set_objects(0);
+        set_objects(0), vk_sampler_sharpen(0);
         memset(&scene, 0, sizeof scene), memset(&pic, 0, sizeof pic), memset(&last, 0, sizeof last);
         if (!left) {
             __atomic_store_n(&vk_frame_inputs_on, 0, __ATOMIC_RELAXED);
@@ -470,11 +524,13 @@ void vk_frame_inputs_pass(VkExec *ex) {
     const VkExecTarget *c = &ex->color[0];
     uint64_t frame = this_frame();
     static uint64_t asked;
-    if (asked != frame) asked = frame, set_objects(cfg_bool("TOTK_OBJECT_MOTION"));
+    // An upscaler's history smears everything whose motion it does not know, so there the motion of objects is not a choice.
+    if (asked != frame) asked = frame, set_objects((want & VK_INPUTS_UPSCALER) || cfg_bool("TOTK_OBJECT_MOTION"));
     int one = ex->pass_ncolor == 1 && c->image && c->img && c->img->image == c->image;
     // The tone mapping. In HDR the picture has the format of the scene itself, but it is another image.
     int hdr = one && c->format == PICTURE_HDR && scene.color && c->image != scene.color && hdr_native_on();
     int tone = one && (c->format == PICTURE || hdr) && ex->depth.image && scene.frame == frame && ex->depth.image == scene.z.image;
+    int ends = 0;   // the picture is complete, this pass draws the HUD onto it
     vk_texture_lock();   // the noted images stay while their use is recorded; their destruction then waits for the submission
     plat_mutex_lock(&lk);
     if (pic.tone && !tone) {
@@ -485,7 +541,7 @@ void vk_frame_inputs_pass(VkExec *ex) {
     int window = c->format == VK_FORMAT_R8G8B8A8_SRGB || (c->format == WINDOW_HDR && pic.tex.format == PICTURE_HDR);
     if (pic.waits && one && !ex->depth.image && (c->image == pic.image || window)) {
         pic.waits = 0, pic.done = frame;
-        record_picture(ex, frame);
+        ends = 1;
     }
     // In HDR with the scene drawn at the output's size (RAIDERS_3D = full) the tone mapping works on the scene's own image:
     // the scene ends at the first pass on it without depth, the HUD, or at the window texture's. Should the scene go on
@@ -498,26 +554,38 @@ void vk_frame_inputs_pass(VkExec *ex) {
             pic.in_place = frame;
             pic.image = scene.color, pic.tex = scene.ctex, pic.w = scene.ctex.width, pic.h = scene.ctex.height;
             record_motion(ex, frame);
-            record_picture(ex, frame);
+            ends = 1;
         }
     }
     plat_mutex_unlock(&lk);
     vk_texture_unlock();
+    if (ends) {
+        upscale_in_place(ex, frame);
+        if (__atomic_load_n(&want, __ATOMIC_RELAXED) & VK_INPUTS_FRAMEGEN) {   // only it compares pictures without the HUD
+            vk_texture_lock();
+            plat_mutex_lock(&lk);
+            if (pic.image) record_picture(ex, frame);
+            plat_mutex_unlock(&lk);
+            vk_texture_unlock();
+        }
+    }
     if (tone && !pic.tone) {
         pic.tone = 1, pic.waits = 0;
         pic.image = c->image, pic.w = c->width, pic.h = c->height, pic.tex = *c->img;
+        pic.tone_tex = pic.tex, pic.tone_tex.width = pic.w, pic.tone_tex.height = pic.h;
     }
 }
 
 void vk_frame_inputs_image_gone(VkImage image) {
     if (image == scene.color) scene.color = VK_NULL_HANDLE;
     if (image == scene.z.image) scene.frame = 0, scene.z.image = VK_NULL_HANDLE;
-    if (image == pic.image) pic.tone = pic.waits = 0, pic.image = VK_NULL_HANDLE;
+    if (image == pic.image || image == pic.tone_tex.image) pic.tone = pic.waits = 0, pic.image = VK_NULL_HANDLE;
 }
 
 void vk_frame_inputs_release(void) {
     VkCtx *c = vk_ctx();
     if (!c) return;
+    vk_upscale_release();
     vk_object_motion_release();
     for (int i = 0; i < SLOTS; i++) {
         Img *all[] = {&slot[i].depth, &slot[i].motion, &slot[i].hudless};

@@ -167,11 +167,16 @@ void vk_dlss_image_gone(VkImage image);
 
 // The inputs of the temporal passes (vk_frame_inputs.c), called only while vk_frame_inputs_on is set.
 // vk_frame_inputs_draw: a draw about to be recorded with a depth target, from which the scene's depth and camera are
-// noted. vk_frame_inputs_pass: a pass is about to begin, its targets resolved, none open. vk_frame_inputs_upscaled: the
-// game's upscaler was recorded into out. vk_frame_inputs_image_gone: image is being destroyed.
+// noted. vk_frame_inputs_jitter: the offset of its viewport (vk_upscale.h) for a draw with the depth test on, 0 0 for
+// others. vk_frame_inputs_pass: a pass is about to begin, its targets resolved, none open. vk_frame_inputs_upscale: the
+// game's upscaler is about to run into out; 1 when an upscaler of vk_upscale.c did it instead (the caller has put a full
+// barrier before and puts one after). vk_frame_inputs_upscaled: the game's upscaler, or that, was recorded into out.
+// vk_frame_inputs_image_gone: image is being destroyed.
 extern int vk_frame_inputs_on;
 void vk_frame_inputs_draw(const VkExec *ex);
+void vk_frame_inputs_jitter(const VkExec *ex, const VkPipeState *s, float j[2]);
 void vk_frame_inputs_pass(VkExec *ex);
+int vk_frame_inputs_upscale(VkExec *ex, const VkTexImage *out);
 void vk_frame_inputs_upscaled(const VkTexImage *out);
 void vk_frame_inputs_image_gone(VkImage image);
 // What an indexed draw reads its vertices from, for drawing its mesh a second time (vk_object_motion.c). The buffers are

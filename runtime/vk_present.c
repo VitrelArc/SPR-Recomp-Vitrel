@@ -454,6 +454,8 @@ static void save_capture(const char *path) {
     rt_log("gfx: saved %s (%dx%d)", path, g_cap_w, g_cap_h);
 }
 
+uint64_t vk_present_picture;   // vk.h
+
 // The rectangle {x, y, w, h} of a dw x dh swapchain image the cw x ch picture goes into; gfx_window.c fits it.
 static void present_image(VkImage src, VkImageLayout layout, VkFormat fmt, int w, int h, const int crop[4], int defer) {
     if (gfx_window_exiting()) return;
@@ -504,6 +506,7 @@ static void present_image(VkImage src, VkImageLayout layout, VkFormat fmt, int w
 
     int cx = 0, cy = 0, cw = w, ch = h;
     if (crop && crop[2] > 0 && crop[3] > 0) { cx = crop[0]; cy = crop[1]; cw = crop[2]; ch = crop[3]; }
+    __atomic_store_n(&vk_present_picture, (uint64_t)cw << 32 | (uint32_t)ch, __ATOMIC_RELAXED);
     if (cx < 0) cx = 0;
     if (cy < 0) cy = 0;
     if (cx + cw > w) cw = w - cx;
