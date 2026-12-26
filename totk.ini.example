@@ -232,8 +232,8 @@
 # The game darkens ink on the ground, depending on the light, until a color below about 70 % brightness is almost black, and
 # brightens the brightest ones; 1 keeps ground ink close to the chosen color.
 # ink_floor_match = 0
-# Your player takes no damage (falling into water still puts you back), shots and dodges cost no ink, and gadgets and the
-# Style Buff have no cooldown (the special still has to charge).
+# Your player takes no damage (a fall into water puts you back on land with full health), shots and dodges cost no ink,
+# and gadgets and the Style Buff have no cooldown (the special still has to charge).
 # cheat_god = 0
 # cheat_inf_ink = 0
 # cheat_no_cd = 0

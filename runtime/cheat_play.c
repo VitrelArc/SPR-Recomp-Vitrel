@@ -23,6 +23,8 @@
 #define PB_INK_LOCAL_OFF           0x0614ull     // XOR-obfuscated local float ink (0.0f..1.0f)
 #define PB_IS_LOCAL_PLAYER_OFF     0x0e64ull     // uint8_t: 1 for local human player, 0 for followers/remote
 #define PB_STYLE_BUFF_OFF          0x10a8ull     // StyleBuff sub-struct (+0x04 int32 cooldown frames)
+#define PB_DANGER_OFF              0x10fcull     // "Danger!" state: +0x00 recovery (float, 1.0f = done), +0x04 frames in it, +0x08 rescues
+#define DANGER_RESCUE_FRAMES       15           // the game needs up to 10 frames to take the player out of the water
 #define PB_NODAMAGE_ARG_OFF        0x11c5ull     // offset passed as x0 to Player::isNoDamage (0x24280c0)
 
 // GadgetCoolTimeMgr member offsets (local-player-only singleton at [main+0x4c51048]).
@@ -106,6 +108,33 @@ static void on_god_is_no_damage(Cpu *c) {
         }
     }
     c->x[8] = orig;
+}
+
+// Replaces `main+0x2428edc: ldr w25, [x21, #8]` inside the water/abyss rescue (0x2428e80).
+// Context: x21 = PlayerBehavior + 0x10fc, w25 = rescues so far. Its only use is `cmp w25, w8; b.ge` against the limit,
+// past which a fall costs a life. Flags are dead here (followed by `ldrb; tbnz` and `cmp`). For the local human player
+// w25 = -1 stays below any limit, so every fall ends in a rescue.
+static void on_god_rescue_count(Cpu *c) {
+    uint64_t dg = c->x[21];
+    if (dg > PB_DANGER_OFF && is_local_player(dg - PB_DANGER_OFF)) {
+        c->x[25] = 0xffffffffu;
+        return;
+    }
+    c->x[25] = ptr_ok(dg + 8, 4) ? *(const uint32_t *)(uintptr_t)(dg + 8) : 0;
+}
+
+// Replaces `main+0x2438400: ldr s0, [x19]` inside PlayerBehavior::calc (0x2436100), reached only in the "Danger!" state
+// (most of the health blocked), which a rescue from water puts the player in without any damage event.
+// Context: x19 = PlayerBehavior + 0x10fc, s0 = recovery so far. Next is `fmov s1, #1.0; fcmp s0, s1`, so flags are dead,
+// and at 1.0 the game runs its own recovery (0x2405a10), which gives the blocked health back.
+// The state also marks a rescue in progress: ending it in its first 10 frames (`cmp w8, #0xa` at 0x2428ec4) leaves the
+// player in the water and starts the next rescue, so the recovery waits for DANGER_RESCUE_FRAMES.
+static void on_god_danger_recovery(Cpu *c) {
+    uint64_t dg = c->x[19];
+    uint32_t bits = ptr_ok(dg, 4) ? *(const uint32_t *)(uintptr_t)dg : 0;
+    if (dg > PB_DANGER_OFF && is_local_player(dg - PB_DANGER_OFF) &&
+        *(const int32_t *)(uintptr_t)(dg + 4) >= DANGER_RESCUE_FRAMES) bits = FLOAT_ONE_BITS;
+    c->v[0] = bits;
 }
 
 // ---- Infinite ink: patch set `raidersinfink`
@@ -215,6 +244,8 @@ void cheat_play_init(void) {
     g_set_god = rt_patch_set("raidersgod");
     if (g_set_god >= 0) {
         rt_register_host(page + SLOT_GOD + 0x00, on_god_is_no_damage);
+        rt_register_host(page + SLOT_GOD + 0x10, on_god_rescue_count);
+        rt_register_host(page + SLOT_GOD + 0x20, on_god_danger_recovery);
     }
 
     g_set_inf_ink = rt_patch_set("raidersinfink");
