@@ -37,6 +37,7 @@ static int g_font_bad;
 extern "C" {
 #include "cfg.h"
 #include "cheat_ink.h"
+#include "cheat_play.h"
 #include "vendor_files.h"
 #include "input.h"
 #include "input_map.h"
@@ -1679,6 +1680,7 @@ extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const cha
     if (g_test.next_set < g_test.n_sets && frame >= g_test.sets[g_test.next_set].frame) test_apply_sets(frame);
     if (g_perf_save.exchange(0)) cfg_save();
     cheat_ink_poll_cfg();
+    cheat_play_poll_cfg();
     perf_tick(t);
     if (raiders()) sizes_note(t);
     // The PC prompts follow the key bindings: looked at once at the first frame and after each settings change.

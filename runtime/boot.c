@@ -16,6 +16,7 @@
 
 #include "cfg.h"
 #include "cheat_ink.h"
+#include "cheat_play.h"
 #include "fs.h"
 #include "gfx.h"
 #include "input.h"
@@ -424,6 +425,7 @@ static void boot_main(void *arg) {
     raiders_camera_init();
     raiders_tick_init();   // raiders_tick.c, TOTK_RAIDERS_TICK
     cheat_ink_init();      // cheat_ink.c, TOTK_INK_OVERRIDE / TOTK_INK_COLOR
+    cheat_play_init();     // cheat_play.c, TOTK_CHEAT_GOD / TOTK_CHEAT_INF_INK / TOTK_CHEAT_NO_CD
     raiders_3d_init();     // raiders_3d.c, TOTK_RAIDERS_3D
     frame_step_init();
     res_init();

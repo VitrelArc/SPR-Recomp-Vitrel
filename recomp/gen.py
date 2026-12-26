@@ -686,6 +686,14 @@ def main():
             print(f'Raiders ink color override unavailable: {error}', flush=True)
         else:
             print('Raiders ink color override: all hooks matched', flush=True)
+        import raiders_cheats   # god mode, infinite ink, no cooldowns: off by default
+        try:
+            cheats = raiders_cheats.resolve(args.exefs / 'main', mods)
+            table = raiders_timing.merge(table, cheats, mods)
+        except patches.PatchError as error:
+            print(f'Raiders gameplay cheats unavailable: {error}', flush=True)
+        else:
+            print('Raiders gameplay cheats: all hooks matched', flush=True)
         import raiders_3d       # the size of the 3D, set raiders3d
         try:
             table = raiders_timing.merge(table, raiders_3d.resolve(args.exefs / 'main', mods), mods)

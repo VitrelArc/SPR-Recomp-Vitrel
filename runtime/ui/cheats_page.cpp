@@ -18,6 +18,7 @@
 extern "C" {
 #include "cfg.h"
 #include "cheat_ink.h"
+#include "cheat_play.h"
 #include "ui_text.h"
 }
 
@@ -242,6 +243,10 @@ static void draw_ink_detail(float scale, bool avail) {
     ImGui::EndDisabled();
 }
 
+static bool god_available(void) { return cheat_god_available() != 0; }
+static bool inf_ink_available(void) { return cheat_inf_ink_available() != 0; }
+static bool no_cd_available(void) { return cheat_no_cd_available() != 0; }
+
 // ---- Cheat registry: add future cheats here, each next to the others of its group.
 static const CheatDef kCheats[] = {
     {UI_MENU_CHEAT_GROUP_INK, "TOTK_INK_OVERRIDE", UI_MENU_CHEAT_INK_OVERRIDE, UI_MENU_CHEAT_INK_OVERRIDE_DESC,
@@ -250,6 +255,12 @@ static const CheatDef kCheats[] = {
      ink_available, UI_MENU_CHEAT_VERSION, NULL},
     {UI_MENU_CHEAT_GROUP_INK, "TOTK_INK_FLOOR_MATCH", UI_MENU_CHEAT_INK_FLOOR, UI_MENU_CHEAT_INK_FLOOR_DESC,
      ink_available, UI_MENU_CHEAT_VERSION, NULL},
+    {UI_MENU_CHEAT_GROUP_PLAY, "TOTK_CHEAT_GOD", UI_MENU_CHEAT_GOD, UI_MENU_CHEAT_GOD_DESC,
+     god_available, UI_MENU_CHEAT_VERSION, NULL},
+    {UI_MENU_CHEAT_GROUP_PLAY, "TOTK_CHEAT_INF_INK", UI_MENU_CHEAT_INF_INK, UI_MENU_CHEAT_INF_INK_DESC,
+     inf_ink_available, UI_MENU_CHEAT_VERSION, NULL},
+    {UI_MENU_CHEAT_GROUP_PLAY, "TOTK_CHEAT_NO_CD", UI_MENU_CHEAT_NO_CD, UI_MENU_CHEAT_NO_CD_DESC,
+     no_cd_available, UI_MENU_CHEAT_VERSION, NULL},
 };
 
 // One toggle row in the left cheat list: matches option_rows.cpp styling, toggles on A / Enter / Click,
@@ -278,6 +289,7 @@ static void draw_cheat_row(int idx, const CheatDef &ch, float scale, bool avail,
         cfg_set(ch.toggle_key, cfg_bool(ch.toggle_key) ? "0" : "1");
         opt_save_soon();
         cheat_ink_poll_cfg();
+        cheat_play_poll_cfg();
         on = cfg_bool(ch.toggle_key) != 0;
     }
 
@@ -361,6 +373,10 @@ void cheats_tab(float scale, float bottom_reserve) {
     } else {
         ImGui::PushTextWrapPos(0);
         ImGui::TextUnformatted(menu_text(sel.desc));
+        if (!sel_ok) {
+            ImGui::Spacing();
+            ImGui::TextColored(opt_warn(), "%s", menu_text(sel.unavail_note));
+        }
         ImGui::PopTextWrapPos();
     }
     ImGui::EndChild();
