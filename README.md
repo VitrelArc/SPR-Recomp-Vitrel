@@ -15,11 +15,11 @@ I currently test with:
 - Ryzen 9 9950X3D
 - 32 GB DDR5
 - 2560x1440 native rendering scale
-- No upscaling
+- FSR 4 as anti-aliasing at native resolution (no upscaling)
 - Frame generation on, now with AMD's FSR 4 (before that, the built-in Lossless Scaling type)
 - Uncapped frame rate
 
-FSR, DLSS and XeSS frame generation and upscalers are all planned. FSR frame generation is the first of them that is in.
+FSR frame generation and the FSR upscalers are in. DLSS upscaling is in but not tested on an Nvidia card yet. XeSS and DLSS frame generation are planned.
 
 Almost all of my testing is on AMD. I have only just started trying an Nvidia PC, so I still have no idea how well these changes run there.
 
@@ -49,12 +49,20 @@ stay.
 
 | Commit | What it does | Check |
 | --- | --- | --- |
-| *HDR for Splatoon Raiders: the game's own HDR picture, switchable while playing* | HDR used to stretch the finished SDR picture, which looked flat and gave clouds hard edges. Now the game draws its own HDR picture, as on the console, with frame generation on it. The start screen is no longer green with HDR on. | camp and raid runs, `tests/ffx_framegen_test.py` |
-| *Add a Mods/Cheats tab to the menu, with an ink color of your own as the first entry* | Play with any ink color you like, chosen on a color wheel. Off by default. | camp and raid runs in SDR and HDR |
-| *The in-game menu no longer ends the game when a key follows the controller's X button* | Pressing X on the controller in the open F1 menu and then a key, for example Alt+Tab, could end the game. | a small program of its own |
+| *Upscale the 3D of Splatoon Raiders with FSR 3, FSR 4 or DLSS, in five quality modes* | A sharper picture from a smaller 3D size, or smoother edges at full size. FSR 1 stays the default. **DLSS has not run on an NVIDIA card yet.** | camp and raid runs, `tests/ffx_upscale_test.py`, DLSS only against a stand-in |
+| *Fetch AMD's and NVIDIA's files for FSR and DLSS from their makers, from the menu* | Two optional buttons under F1 > Advanced. Nothing is downloaded before you accept it. | `tests/vendor_files_test.py`, AMD's button in the game |
+| *Three gameplay cheats for Splatoon Raiders: god mode, infinite ink and no cooldowns* | Three switches under F1 > Mods/Cheats, off by default. | raid runs with each one off and on |
 
 <details>
 <summary><b>Earlier changes</b> (click to open)</summary>
+
+HDR and the Mods/Cheats tab:
+
+| Commit | What it does |
+| --- | --- |
+| *HDR for Splatoon Raiders: the game's own HDR picture, switchable while playing* | The game draws its own HDR picture, as on the console, instead of a stretched SDR one. The start screen is no longer green with HDR on. |
+| *Add a Mods/Cheats tab to the menu, with an ink color of your own as the first entry* | Play with any ink color you like, chosen on a color wheel. Off by default. |
+| *The in-game menu no longer ends the game when a key follows the controller's X button* | Pressing X on the controller in the open F1 menu and then a key, for example Alt+Tab, could end the game. |
 
 For handhelds such as the Steam Deck:
 
@@ -109,11 +117,19 @@ The remaining small commits add tests, names in the performance trace and correc
   Frame rate limit to `60 FPS` (or Game speed correction to `Off` and restart) to restore original 60 Hz pacing. This and
   the game speed correction need a build from update 65536.
 - **Frame generation, with a choice of three** (`frame_gen = 2x`, `fsr3` or `fsr4`, off by default, live in F1 > Frame
-  gen & upscaling). `2x` is the built-in one and needs nothing else. FSR 3 and FSR 4 need two files of AMD's, which are
-  not part of this project: take `amd_fidelityfx_loader_vk.dll` and `amd_fidelityfx_framegeneration_vk.dll` from the
-  `signedbin` folder of AMD's FSR SDK 2.4.0 and put them into a folder `fsr` next to `spr-recomp.exe`
+  gen & upscaling). `2x` is the built-in one and needs nothing else. FSR 3 and FSR 4 need files of AMD's, which are
+  not part of this project: download them from the menu (see below) or put them in place by hand
   ([docs/dkb-framegen.md](docs/dkb-framegen.md)). FSR 4 needs a Radeon RX 9000 card. Where something is missing, the next
   simpler one is used.
+- **Upscalers for the 3D** (`raiders_upscaler = fsr1`, `fsr3`, `fsr4` or `dlss`, default `fsr1`, live in F1 > Frame gen &
+  upscaling). The game draws its 3D smaller than the picture. FSR 3, FSR 4 and DLSS enlarge it with the detail of several
+  frames, FSR 1 stretches one. FSR 4 needs a Radeon RX 9000 card, DLSS a GeForce RTX. FSR 1 runs where something is missing.
+  They work in HDR and together with frame generation ([docs/raiders-upscaling.md](docs/raiders-upscaling.md)).
+- **3D quality modes** (`raiders_3d`): Native AA (`full`, 100%), Quality (`game`, 67%, the default), Balanced (59%),
+  Performance (50%) and, at 2160p, Ultra Performance (33%). They change live, only Native AA needs a restart. The menu now
+  lists resolution, 3D quality, 3D upscaler and window scaling in the order the picture is made.
+- **AMD's and NVIDIA's files from the menu** (F1 > Advanced > Files for FSR and DLSS, Windows only). One button for each
+  maker, both optional. The files come from the maker's own GitHub page and are checked before they are used.
 - **Object motion for FSR** (`object_motion`, on by itself with FSR 3 or FSR 4 unless you turn it off). It makes the made
   frames more accurate where things move by themselves.
 - **Frame generation with normal vsync, so it works on AMD.** It used to make no frames without mailbox present mode,
@@ -126,6 +142,9 @@ The remaining small commits add tests, names in the performance trace and correc
   changes your ink, tank, hair, weapon and HUD, not the enemies' ink and not your save. `ink_accents_match` keeps the hue of
   glows and of the bow's dots, which the game shifts. `ink_floor_match` keeps ink on the ground close to the color you chose,
   where the game makes darker colors almost black in the sun. Needs a build from update 65536.
+- **Gameplay cheats** (F1 > Mods/Cheats, live, off by default): `cheat_god` (no damage), `cheat_inf_ink` (shots and dodges
+  cost no ink) and `cheat_no_cd` (no cooldown on gadgets and the Style Buff, the special still charges). They only touch your
+  own player, not your save. Needs a build from update 65536.
 - **Settings for handhelds** (F1 > Advanced > Scheduling): `logic_overlap` and `vk_recorder`, both on by themselves on a
   Steam Deck, and `clock_hold`, off everywhere. Each row only shows where it can work.
 - **The performance overlay shows both rates** with frame generation on, e.g. `120 fps · 240 shown`, and now reports
@@ -137,12 +156,13 @@ The remaining small commits add tests, names in the performance trace and correc
 
 **Tested** on update 65536, on the hardware listed at the top: one 18-minute session at native 1440p
 (`raiders_res = 1440p`, `raiders_3d = full`, `smaa = high`) with `frame_gen = fsr4`, object motion on, `fps_limit =
-unlimited` and `vk_present = immediate` on a 360 Hz display. It ran on the code before the changes for handhelds and the
-newest ones.
+unlimited` and `vk_present = immediate` on a 360 Hz display. It ran on the code from before the changes for handhelds, HDR,
+the Mods/Cheats tab and the upscalers.
 
-HDR, the ink color and the changes for handhelds were played on this PC for about 19 minutes in two later sessions, both with a
-clean exit, on a development build with some debugging tools that are not published here. `ink_floor_match` and the final
-presets came after that and have only been through scripted runs.
+Those later changes were played in several sessions on this PC, on development builds with some debugging tools that are not
+published here. The two longest, 51 and 48 minutes, ended with a clean exit and no errors. In the 48 minutes, with HDR, Native
+AA with FSR 4 and FSR 4 frame generation, 3D scenes ran at 141 real and 283 shown fps (median of 13 minutes). The smaller
+quality modes were only used in scripted runs. The table is from the 18-minute session:
 
 | Measured | Result |
 | --- | --- |
@@ -153,9 +173,15 @@ presets came after that and have only been through scripted runs.
 | Pauses over 50 ms | in short bursts around loading (longest 365 ms), and one of 57 ms in the middle of play, see the known issues |
 | Stability | clean exit, no errors in the log |
 
-The figures come from the game's own log, in steps of 5 seconds. A 32-minute session before it, on a development build with
-the same changes and some debugging tools that are not published here, gave nearly the same: 157 fps median, 314 shown, and
-a clean exit.
+The figures come from the game's own log, in steps of 5 seconds.
+
+**What the upscalers cost and the modes gain**, real frame rate in scripted runs, one run each:
+
+| Scene | Result |
+| --- | --- |
+| Floor 3 fight, 1440p, Quality | FSR 1 about 98 fps, FSR 3 92, FSR 4 87 |
+| Floor 3 fight, FSR 4, Quality and Performance | 1440p 85 and 87 fps, 2160p 69 and 70: here the processor is the limit |
+| Base camp, 2160p, FSR 4 | Native AA 89 fps, Quality 94, Performance 107, Ultra Performance 115 |
 
 **Steam Deck**, real frame rate without frame generation. Measured on one Steam Deck OLED at its normal 15 W, on
 1280x800, with scripted runs and no frame rate limit:
@@ -182,7 +208,7 @@ Known issues:
   generation or 1440p rendering.
 - Busy raid floors are still the heaviest part of the game: about 99 fps in a scripted Floor 3 fight without frame
   generation. The CPU side of the renderer is most of what is left.
-- One pause of 145 ms in the middle of the 32-minute session waited for the graphics card. The two sessions before it and
+- One pause of 145 ms in the middle of an earlier 32-minute session waited for the graphics card. The two sessions before it and
   the one after it had none like it, and its cause is unknown.
 - Object motion can cause one short stutter (35 to 50 ms) the first time a new kind of mesh comes into view.
 - With no frame rate limit, frame generation pauses whenever the game runs too fast for it, and goes on again below that:
@@ -193,8 +219,15 @@ Known issues:
 - Own ink color: the game's own artwork, such as the weapon pictures on the gear screen, keeps its colors. The glow in the
   bow's ring can have another tone than the ink. With `ink_floor_match`, ink in darker raids is still a little brighter than the
   color you chose. Above about 90% brightness ink on the ground glares.
+- DLSS has only been tested against a stand-in for NVIDIA's code, and NVIDIA's download button not on an NVIDIA PC.
+- The 3D upscalers were only tested on Windows and an RX 9070 XT, not with ultrawide. One takes about 550 MB of graphics
+  memory at 1440p, which FSR 4 keeps until the game is closed.
+- Cheats: only tested with one weapon and one gadget on one raid floor, in scripted fights. Not tested: dodges, the Style
+  Buff, and falling into water with god mode on.
+- Rarely (2 of about 100 scripted raid runs) the litter and marks on a raid floor are solid black for a whole stage. The cause
+  is unknown.
 - FSR: effects, ink shots and splashes, water and swaying plants have no motion of their own to give, so they can smear or
-  show double in the made frames.
+  show double in the made frames, and smear with the upscalers, most of all with FSR 3.
 - FSR 4 takes 10 to 14 seconds to set up the first time (the built-in 2x runs meanwhile) and keeps about 600 MB of graphics
   memory until the game is closed. FSR 3 uses about 1.7 GB while it is on. Both are Windows only and were only tested on an
   RX 9070 XT.
