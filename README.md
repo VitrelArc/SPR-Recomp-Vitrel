@@ -6,7 +6,7 @@ Consider that your warning and AI slop disclaimer.
 
 ## The changes here work slightly, or maybe work. There are no releases, because the repo and its changes are not in a releasable or playable state.
 
-This is merely a repo I upload my changes to so I don't lose data. You are free to use them in your own fork.
+This is merely a repo I upload my changes to so I don't lose data. You are free to use them in your own fork. All of these changes need way more testing before I will confidently say they work. 
 
 I currently test with:
 
