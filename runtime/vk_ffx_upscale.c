@@ -12,6 +12,7 @@
 
 #include "host.h"
 #include "platform/platform.h"
+#include "vendor_files.h"
 
 #ifdef _WIN32
 #include "vk_ffx_api.h"
@@ -36,6 +37,7 @@ typedef struct {
 static struct {
     const FfxApi *api;
     int loaded;              // the DLLs were looked for: 1 found, -1 not
+    unsigned downloads;      // vendor_files_generation at that time
     uint64_t id[5];          // AMD's id of versions 3 and 4; 0: not here, or it failed
     char name[5][32];
     Context v3, v4[FSR4_MAX], *cur;
@@ -221,6 +223,10 @@ int vk_ffx_upscale_open(VkCtx *c, int want, uint32_t rw, uint32_t rh, uint32_t w
     *never = 0;
     U.cur = NULL, U.cur_v = 0;
     if (busy()) return 0;
+    if (U.downloads != vendor_files_generation()) {   // the menu has fetched the files: look again
+        U.downloads = vendor_files_generation();
+        if (U.loaded < 0) U.loaded = 0, U.said = 0;
+    }
     hdr = hdr != 0;
     int v = want;
     if (U.loaded) {

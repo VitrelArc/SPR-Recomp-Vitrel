@@ -35,7 +35,10 @@ the window (`upscaler`: FSR 1 or bilinear). The menu shows them in this order, w
 
 ## The files
 
-They belong to AMD and NVIDIA and are not part of this project. The program never downloads anything.
+They belong to AMD and NVIDIA and are not part of this project. *Advanced > Files for FSR and DLSS* in the menu (F1)
+downloads them from the makers' own pages on GitHub, one fixed version of each, and puts a file in place only when its
+SHA-256 is the expected one (`runtime/vendor_files.c`). The program connects to nothing before a download is accepted
+there. Files that are already in place are not touched. By hand:
 
 - **FSR:** `amd_fidelityfx_loader_vk.dll` and `amd_fidelityfx_upscaler_vk.dll` from the `signedbin` folder of AMD's FSR
   SDK 2.4.0, in a folder named `fsr` next to the program (frame generation takes its files from there too).

@@ -10,6 +10,7 @@
 // validation. --hdr: the picture as the game's own HDR mode gives it, PQ in RGB10A2. --destroy4 destroys the FSR 4 context, which vk_ffx.c never does: it can crash with 0xC0000374 (see there).
 // --expect-none: no DLLs next to the program, nothing may be offered.
 #define VK_REC_IMPL   // the plain vkCmd* calls: there is no recorder thread here (vk_rec.h)
+unsigned vendor_files_generation(void) { return 0; }   // the menu downloads nothing here
 #include "vk_ffx.c"
 #include "vk_ffx_api.c"
 

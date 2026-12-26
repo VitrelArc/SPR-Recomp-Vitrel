@@ -111,11 +111,29 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_RAIDERS_3D_ULTRA] = "Ultra Performance (33 %)",
     [UI_MENU_SIZES] = "3D %u x %u → game picture %u x %u → window %u x %u",
     [UI_MENU_UPSCALER_UNUSED] = "not needed: the game picture has the window's size",
+    [UI_MENU_VENDOR_GROUP] = "Files for FSR and DLSS",
+    [UI_MENU_VENDOR_AMD] = "AMD FSR 3 and FSR 4",
+    [UI_MENU_VENDOR_AMD_DESC] = "Downloads AMD's three files for the 3D upscaler and frame generation into the folder \"fsr\" next to "
+                                "the game. They work at once. Optional: without them FSR 1 and the built-in frame generation are "
+                                "there. FSR 3 runs on most graphics cards, FSR 4 on Radeon cards AMD offers it for. Press again to "
+                                "stop a download.",
+    [UI_MENU_VENDOR_AMD_SIZE] = "download (73 MB)",
+    [UI_MENU_VENDOR_AMD_ASK] = "Download 73 MB from AMD's page on GitHub? The files are checked before they are used. They belong to "
+                               "AMD, and by downloading them you accept AMD's licence.",
+    [UI_MENU_VENDOR_NVIDIA] = "NVIDIA DLSS",
+    [UI_MENU_VENDOR_NVIDIA_DESC] = "Downloads NVIDIA's file for the 3D upscaler next to the game. Only for GeForce RTX cards, and only "
+                                   "after a restart of the game. Optional. DLSS frame generation is not supported. Press again to stop "
+                                   "a download.",
+    [UI_MENU_VENDOR_NVIDIA_SIZE] = "download (59 MB)",
+    [UI_MENU_VENDOR_NVIDIA_ASK] = "Download 59 MB from NVIDIA's page on GitHub? The file is checked before it is used. It belongs to "
+                                  "NVIDIA, and by downloading it you accept NVIDIA's licence.",
+    [UI_MENU_VENDOR_HERE] = "installed", [UI_MENU_VENDOR_LICENCE] = "Read the licence", [UI_MENU_VENDOR_ACCEPT] = "Accept and download",
     [UI_MENU_RAIDERS_UPSCALER] = "3D upscaler",
     [UI_MENU_RAIDERS_UPSCALER_DESC] = "Experimental. What makes the full picture from the smaller 3D. FSR 3, FSR 4 and "
                                       "DLSS gather detail from several frames and also smooth the edges, with the 3D quality on "
                                       "Native AA too. FSR 3 and 4 need AMD's upscaler file in the folder \"fsr\" next to the game, FSR 4 a "
-                                      "Radeon that supports it, DLSS a GeForce RTX and nvngx_dlss.dll next to the game. Without them FSR 1 "
+                                      "Radeon that supports it, DLSS a GeForce RTX and nvngx_dlss.dll next to the game. Advanced can download "
+                                      "the files. Without them FSR 1 "
                                       "is used. Changes apply immediately.",
     [UI_MENU_RAIDERS_UPSCALER_DLSS] = "NVIDIA DLSS",
     [UI_MENU_RAIDERS_WIDE] = "Ultrawide",
@@ -537,11 +555,29 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_RAIDERS_3D_ULTRA] = "Ультрапроизводительность (33 %)",
     [UI_MENU_SIZES] = "3D %u × %u → картинка игры %u × %u → окно %u × %u",
     [UI_MENU_UPSCALER_UNUSED] = "не нужно: картинка игры уже в размер окна",
+    [UI_MENU_VENDOR_GROUP] = "Файлы для FSR и DLSS",
+    [UI_MENU_VENDOR_AMD] = "AMD FSR 3 и FSR 4",
+    [UI_MENU_VENDOR_AMD_DESC] = "Скачивает три файла AMD для апскейлера 3D и генерации кадров в папку «fsr» рядом с игрой. Работают "
+                                "сразу. Необязательно: без них есть FSR 1 и встроенная генерация кадров. FSR 3 работает на "
+                                "большинстве видеокарт, FSR 4 — на Radeon, для которых его предлагает AMD. Повторное нажатие "
+                                "останавливает загрузку.",
+    [UI_MENU_VENDOR_AMD_SIZE] = "скачать (73 МБ)",
+    [UI_MENU_VENDOR_AMD_ASK] = "Скачать 73 МБ со страницы AMD на GitHub? Файлы проверяются перед использованием. Они принадлежат AMD; "
+                               "скачивая их, вы принимаете лицензию AMD.",
+    [UI_MENU_VENDOR_NVIDIA] = "NVIDIA DLSS",
+    [UI_MENU_VENDOR_NVIDIA_DESC] = "Скачивает файл NVIDIA для апскейлера 3D в папку игры. Только для GeForce RTX и только после "
+                                   "перезапуска игры. Необязательно. Генерация кадров DLSS не поддерживается. Повторное нажатие "
+                                   "останавливает загрузку.",
+    [UI_MENU_VENDOR_NVIDIA_SIZE] = "скачать (59 МБ)",
+    [UI_MENU_VENDOR_NVIDIA_ASK] = "Скачать 59 МБ со страницы NVIDIA на GitHub? Файл проверяется перед использованием. Он принадлежит "
+                                  "NVIDIA; скачивая его, вы принимаете лицензию NVIDIA.",
+    [UI_MENU_VENDOR_HERE] = "установлено", [UI_MENU_VENDOR_LICENCE] = "Прочитать лицензию", [UI_MENU_VENDOR_ACCEPT] = "Принять и скачать",
     [UI_MENU_RAIDERS_UPSCALER] = "Апскейлер 3D",
     [UI_MENU_RAIDERS_UPSCALER_DESC] = "Экспериментально. Чем создаётся полная картинка из уменьшенного 3D. FSR 3, FSR 4 и "
                                       "DLSS собирают детали из нескольких кадров и сглаживают края, в том числе в режиме нативного "
                                       "сглаживания. FSR 3 и 4 нужен файл апскейлера AMD в папке «fsr» рядом с игрой, FSR 4 — поддерживающая его "
-                                      "Radeon, DLSS — GeForce RTX и nvngx_dlss.dll рядом с игрой. Без них используется FSR 1. Изменения "
+                                      "Radeon, DLSS — GeForce RTX и nvngx_dlss.dll рядом с игрой. Файлы можно скачать "
+                                      "на вкладке «Дополнительно». Без них используется FSR 1. Изменения "
                                       "применяются сразу.",
     [UI_MENU_RAIDERS_UPSCALER_DLSS] = "NVIDIA DLSS",
     [UI_MENU_RAIDERS_WIDE] = "Ультраширокий экран",
@@ -962,11 +998,26 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_RAIDERS_3D_ULTRA] = "울트라 성능 (33 %)",
     [UI_MENU_SIZES] = "3D %u x %u → 게임 화면 %u x %u → 창 %u x %u",
     [UI_MENU_UPSCALER_UNUSED] = "필요 없음: 게임 화면이 창과 같은 크기입니다",
+    [UI_MENU_VENDOR_GROUP] = "FSR 및 DLSS 파일",
+    [UI_MENU_VENDOR_AMD] = "AMD FSR 3 및 FSR 4",
+    [UI_MENU_VENDOR_AMD_DESC] = "3D 업스케일러와 프레임 생성에 쓰는 AMD 파일 세 개를 게임 옆 \"fsr\" 폴더에 내려받습니다. 바로 적용됩니다. 선택 사항이며, "
+                                "없으면 FSR 1과 내장 프레임 생성을 씁니다. FSR 3은 대부분의 그래픽 카드에서, FSR 4는 AMD가 지원하는 Radeon에서 "
+                                "동작합니다. 다시 누르면 내려받기를 멈춥니다.",
+    [UI_MENU_VENDOR_AMD_SIZE] = "내려받기 (73 MB)",
+    [UI_MENU_VENDOR_AMD_ASK] = "AMD의 GitHub 페이지에서 73 MB를 내려받을까요? 파일은 사용하기 전에 검사합니다. 파일은 AMD의 소유이며, 내려받으면 AMD의 "
+                               "라이선스에 동의하는 것입니다.",
+    [UI_MENU_VENDOR_NVIDIA] = "NVIDIA DLSS",
+    [UI_MENU_VENDOR_NVIDIA_DESC] = "3D 업스케일러에 쓰는 NVIDIA 파일을 게임 옆에 내려받습니다. GeForce RTX 전용이며 게임을 재시작해야 적용됩니다. 선택 "
+                                   "사항입니다. DLSS 프레임 생성은 지원하지 않습니다. 다시 누르면 내려받기를 멈춥니다.",
+    [UI_MENU_VENDOR_NVIDIA_SIZE] = "내려받기 (59 MB)",
+    [UI_MENU_VENDOR_NVIDIA_ASK] = "NVIDIA의 GitHub 페이지에서 59 MB를 내려받을까요? 파일은 사용하기 전에 검사합니다. 파일은 NVIDIA의 소유이며, 내려받으면 "
+                                  "NVIDIA의 라이선스에 동의하는 것입니다.",
+    [UI_MENU_VENDOR_HERE] = "설치됨", [UI_MENU_VENDOR_LICENCE] = "라이선스 읽기", [UI_MENU_VENDOR_ACCEPT] = "동의하고 내려받기",
     [UI_MENU_RAIDERS_UPSCALER] = "3D 업스케일러",
     [UI_MENU_RAIDERS_UPSCALER_DESC] = "실험적 기능입니다. 작게 그린 3D로 전체 화면을 만드는 방식입니다. FSR 3, FSR 4, DLSS는 여러 프레임의 "
                                       "세부를 모으고 가장자리도 부드럽게 하며, 3D 품질이 네이티브 AA일 때도 동작합니다. FSR 3과 4는 게임 옆 "
                                       "\"fsr\" 폴더에 AMD 업스케일러 파일이, FSR 4는 지원하는 Radeon이, DLSS는 GeForce RTX와 게임 옆의 "
-                                      "nvngx_dlss.dll이 필요합니다. 없으면 FSR 1을 사용합니다. 변경 사항은 즉시 적용됩니다.",
+                                      "nvngx_dlss.dll이 필요합니다. 파일은 고급 탭에서 내려받을 수 있습니다. 없으면 FSR 1을 사용합니다. 변경 사항은 즉시 적용됩니다.",
     [UI_MENU_RAIDERS_UPSCALER_DLSS] = "NVIDIA DLSS",
     [UI_MENU_RAIDERS_WIDE] = "울트라와이드",
     [UI_MENU_RAIDERS_WIDE_DESC] = "21:9 또는 32:9 화면에 맞게 화면과 카메라 시야를 넓힙니다. 게임은 2560 x 1080~3840 x 1620(21:9) 또는 3072 x "

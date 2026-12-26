@@ -24,7 +24,7 @@ In the menu under Frame gen & upscaling, or `frame_gen = 2x`, `fsr3` or `fsr4` i
 
 AMD's code makes the frame in step 3 from the last two pictures, the scene's depth, the motion of the camera and of solid objects and the picture before the HUD was drawn, so the HUD stays still. Pacing and presenting are the same as with `2x`; AMD's swapchain is not used.
 
-**Files.** They are AMD's and not part of this project, and the program never downloads anything. Take these two from the `signedbin` folder of AMD's FSR SDK 2.4.0 and put them into a folder named `fsr` next to the program:
+**Files.** They are AMD's and not part of this project. The menu can download them (Advanced > Files for FSR and DLSS, see [raiders-upscaling.md](raiders-upscaling.md)), or take these two by hand from the `signedbin` folder of AMD's FSR SDK 2.4.0 and put them into a folder named `fsr` next to the program:
 
 - `amd_fidelityfx_loader_vk.dll`
 - `amd_fidelityfx_framegeneration_vk.dll`

@@ -9,6 +9,7 @@
 // --spoil gives a wrong input on purpose: the jitter or the motion with the wrong sign, or no jitter at all. --where looks
 // for an offset of the result and writes it to still.pgm and moving.pgm.
 #define VK_REC_IMPL   // the plain vkCmd* calls: there is no recorder thread here (vk_rec.h)
+unsigned vendor_files_generation(void) { return 0; }   // the menu downloads nothing here
 #include "vk_ffx_upscale.c"
 #include "vk_ffx_api.c"
 #include "ffx_device.h"

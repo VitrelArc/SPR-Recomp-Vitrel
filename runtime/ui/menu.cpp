@@ -37,6 +37,7 @@ static int g_font_bad;
 extern "C" {
 #include "cfg.h"
 #include "cheat_ink.h"
+#include "vendor_files.h"
 #include "input.h"
 #include "input_map.h"
 #include "perfmon.h"
@@ -459,7 +460,9 @@ extern "C" void menu_vk_release(void) {
 // working directory) as menu-test-<frame>-<page>.png; after the last tab the menu closes.
 // TOTK_MENU_TEST_SET=<frame>:<key>=<value>[,<key>=<value>...][;<frame>:...]: cfg_set of each key (TOTK_ prefix
 // optional) at that presented frame; changes live settings with no input, menu open or not. totk.ini is written only by
-// the pseudo-key SAVE=1 (cfg_save, as a row change does; a failed write shows the menu's save note).
+// the pseudo-key SAVE=1 (cfg_save, as a row change does; a failed write shows the menu's save note). VENDOR_ASK=0 or 1 (AMD,
+// NVIDIA) stands for the press on a download row of the Advanced tab and VENDOR_ACCEPT=1 for the one on its question; both
+// do nothing while that tab is not shown.
 enum { TAB_SCREEN, TAB_SCALING, TAB_GAME, TAB_SOUND, TAB_CONTROLS, TAB_MENU, TAB_CHEATS, TAB_ADVANCED, TAB_COUNT };
 enum { TEST_PAGE_FRAMES = 30, TEST_SETS = 16 };
 struct TestSet { uint64_t frame; char key[64], value[64]; };
@@ -508,11 +511,16 @@ static void test_parse(void) {
                (unsigned long long)g_test.at, (unsigned long long)g_test.per_page, g_test.n_sets);
 }
 
+static int g_vendor_ask = -1;       // the maker whose download was asked for on the Advanced tab
+static bool g_vendor_accept;        // only from the test hook
+
 static void test_apply_sets(uint64_t frame) {
     for (; g_test.next_set < g_test.n_sets && g_test.sets[g_test.next_set].frame <= frame; g_test.next_set++) {
         const TestSet &t = g_test.sets[g_test.next_set];
         rt_log("menu: test hook: frame %llu: %s=%s", (unsigned long long)frame, t.key, t.value);
         if (!strcmp(t.key, "TOTK_SAVE")) rt_log("menu: test hook: cfg_save %s", cfg_save() ? "wrote" : "failed");
+        else if (!strcmp(t.key, "TOTK_VENDOR_ASK")) g_vendor_ask = atoi(t.value) == 1;
+        else if (!strcmp(t.key, "TOTK_VENDOR_ACCEPT")) g_vendor_accept = true;
         else cfg_set(t.key, t.value);
     }
 }
@@ -1055,11 +1063,70 @@ static const char *action_value(const ActionNote &a, UiTextId done_text) {
 
 static void action_done(ActionNote &a, bool ok) { a = {plat_now_ns() + 3000000000ull, ok ? 1 : -1}; }
 
+#ifdef _WIN32
+// AMD's and NVIDIA's files (vendor_files.c): one row for each maker. A press asks first, a second one while it loads stops it.
+
+static void row_vendor(int vendor, const char *id, UiTextId label, UiTextId desc, UiTextId size) {
+    int percent = 0, state = vendor_files_state(vendor, &percent);
+    char value[96];
+    if (state == VENDOR_LOADING) snprintf(value, sizeof value, "%d %%", percent);
+    else snprintf(value, sizeof value, "%s", menu_text(state == VENDOR_HERE     ? UI_MENU_VENDOR_HERE
+                                                       : state == VENDOR_FAILED ? UI_MENU_ACTION_FAILED : size));
+    if (opt_button(id, label, desc, value)) {
+        if (state == VENDOR_LOADING) vendor_files_cancel();
+        else if (state != VENDOR_HERE) g_vendor_ask = vendor;
+    }
+    if (state == VENDOR_FAILED && vendor_files_error()[0]) opt_line(vendor_files_error());
+}
+
+static void rows_vendor(void) {
+    opt_group(UI_MENU_VENDOR_GROUP);
+    row_vendor(VENDOR_AMD, "##vendor_amd", UI_MENU_VENDOR_AMD, UI_MENU_VENDOR_AMD_DESC, UI_MENU_VENDOR_AMD_SIZE);
+    row_vendor(VENDOR_NVIDIA, "##vendor_nvidia", UI_MENU_VENDOR_NVIDIA, UI_MENU_VENDOR_NVIDIA_DESC, UI_MENU_VENDOR_NVIDIA_SIZE);
+}
+
+// The question before a download, over the menu; Cancel has the cursor first.
+static void vendor_confirm(float scale) {
+    static int vendor;
+    if (g_vendor_ask >= 0) {
+        vendor = g_vendor_ask, g_vendor_ask = -1;
+        ImGui::OpenPopup("##vendor_confirm");
+    }
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    if (!ImGui::BeginPopupModal("##vendor_confirm", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize)) return;
+    g_modal = true;
+    ImGui::PushTextWrapPos(620 * scale);
+    ImGui::TextUnformatted(menu_text(vendor == VENDOR_AMD ? UI_MENU_VENDOR_AMD_ASK : UI_MENU_VENDOR_NVIDIA_ASK));
+    ImGui::PopTextWrapPos();
+    ImGui::Spacing();
+    bool close = false;
+    if (ImGui::Button(menu_text(UI_MENU_RESET_NO))) close = true;
+    if (ImGui::IsWindowAppearing()) ImGui::SetItemDefaultFocus();
+    ImGui::SameLine();
+    if (ImGui::Button(menu_text(UI_MENU_VENDOR_LICENCE))) vendor_files_open_licence(vendor);
+    ImGui::SameLine();
+    if (ImGui::Button(menu_text(UI_MENU_VENDOR_ACCEPT)) || g_vendor_accept) {
+        g_vendor_accept = false;
+        vendor_files_start(vendor);
+        close = true;
+    }
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false)) close = true;
+    if (close) {
+        ImGui::CloseCurrentPopup();
+        opt_focus_key(vendor == VENDOR_AMD ? "##vendor_amd" : "##vendor_nvidia");
+    }
+    ImGui::EndPopup();
+}
+#endif
+
 static void tab_advanced(float scale) {
     static ActionNote copy_note, log_note;
     opt_begin("##advanced", scale);
     opt_text(UI_MENU_ADV_WARNING, true);
 
+#ifdef _WIN32
+    if (raiders()) rows_vendor();
+#endif
     if (raiders() && rt_patch_set("raiderstick") >= 0) {
         opt_group(UI_MENU_GROUP_TESTING);
         static const char *const modes[] = {"0", "auto", "once", "2", "3", "4"};
@@ -1175,6 +1242,9 @@ static void tab_advanced(float scale) {
         }
         ImGui::EndPopup();
     }
+#ifdef _WIN32
+    vendor_confirm(scale);
+#endif
 }
 
 // A hand of bananas drawn from crescents (quads along a curved centre line): three fanned out from a brown stem at
