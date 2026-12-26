@@ -49,12 +49,19 @@ stay.
 
 | Commit | What it does | Check |
 | --- | --- | --- |
-| *Upscale the 3D of Splatoon Raiders with FSR 3, FSR 4 or DLSS, in five quality modes* | A sharper picture from a smaller 3D size, or smoother edges at full size. FSR 1 stays the default. **DLSS has not run on an NVIDIA card yet.** | camp and raid runs, `tests/ffx_upscale_test.py`, DLSS only against a stand-in |
-| *Fetch AMD's and NVIDIA's files for FSR and DLSS from their makers, from the menu* | Two optional buttons under F1 > Advanced. Nothing is downloaded before you accept it. | `tests/vendor_files_test.py`, AMD's button in the game |
-| *Three gameplay cheats for Splatoon Raiders: god mode, infinite ink and no cooldowns* | Three switches under F1 > Mods/Cheats, off by default. | raid runs with each one off and on |
+| *Three more gameplay cheats: Showstopper, tank ability and enemy damage* | Showstopper always ready, an endless tank ability, and 1.5x to 10x damage to enemies, which the damage numbers show too. Off by default. | raid and target range runs with each one off and on |
+| *God mode also covers falls into water and off the map* | With god mode on, a fall no longer costs health or a life. | falls in raid runs, off and on |
 
 <details>
 <summary><b>Earlier changes</b> (click to open)</summary>
+
+Upscalers and the first cheats:
+
+| Commit | What it does |
+| --- | --- |
+| *Upscale the 3D of Splatoon Raiders with FSR 3, FSR 4 or DLSS, in five quality modes* | A sharper picture from a smaller 3D size, or smoother edges at full size. FSR 1 stays the default. **DLSS has not run on an NVIDIA card yet.** |
+| *Fetch AMD's and NVIDIA's files for FSR and DLSS from their makers, from the menu* | Two optional buttons under F1 > Advanced. Nothing is downloaded before you accept it. |
+| *Three gameplay cheats for Splatoon Raiders: god mode, infinite ink and no cooldowns* | Three switches under F1 > Mods/Cheats, off by default. |
 
 HDR and the Mods/Cheats tab:
 
@@ -142,9 +149,11 @@ The remaining small commits add tests, names in the performance trace and correc
   changes your ink, tank, hair, weapon and HUD, not the enemies' ink and not your save. `ink_accents_match` keeps the hue of
   glows and of the bow's dots, which the game shifts. `ink_floor_match` keeps ink on the ground close to the color you chose,
   where the game makes darker colors almost black in the sun. Needs a build from update 65536.
-- **Gameplay cheats** (F1 > Mods/Cheats, live, off by default): `cheat_god` (no damage), `cheat_inf_ink` (shots and dodges
-  cost no ink) and `cheat_no_cd` (no cooldown on gadgets and the Style Buff, the special still charges). They only touch your
-  own player, not your save. Needs a build from update 65536.
+- **Gameplay cheats** (F1 > Mods/Cheats, live, off by default): `cheat_god` (no damage, and falls cost nothing),
+  `cheat_inf_ink` (shots and dodges cost no ink), `cheat_no_cd` (no cooldown on gadgets and the tank ability),
+  `cheat_full_special` (Showstopper always ready), `cheat_inf_style` (a tank ability that has started keeps going) and
+  `cheat_enemy_dmg` with `cheat_enemy_dmg_mult` (1.5x to 10x damage to enemies and bosses, also in the damage numbers). They
+  do not touch allies or your save. Needs a build from update 65536.
 - **Settings for handhelds** (F1 > Advanced > Scheduling): `logic_overlap` and `vk_recorder`, both on by themselves on a
   Steam Deck, and `clock_hold`, off everywhere. Each row only shows where it can work.
 - **The performance overlay shows both rates** with frame generation on, e.g. `120 fps · 240 shown`, and now reports
@@ -222,8 +231,9 @@ Known issues:
 - DLSS has only been tested against a stand-in for NVIDIA's code, and NVIDIA's download button not on an NVIDIA PC.
 - The 3D upscalers were only tested on Windows and an RX 9070 XT, not with ultrawide. One takes about 550 MB of graphics
   memory at 1440p, which FSR 4 keeps until the game is closed.
-- Cheats: only tested with one weapon and one gadget on one raid floor, in scripted fights. Not tested: dodges, the Style
-  Buff, and falling into water with god mode on.
+- Cheats: mostly tested in scripted runs, with few weapons and gadgets. The tank ability was only started by a test, not with a
+  tank that has one. Not tested: dodges with infinite ink, bosses with more damage, and 3x and 10x. At 1.5x the damage shown
+  can differ by 1 from the health lost. "Danger!" flashes briefly when god mode saves you from a fall.
 - Rarely (2 of about 100 scripted raid runs) the litter and marks on a raid floor are solid black for a whole stage. The cause
   is unknown.
 - FSR: effects, ink shots and splashes, water and swaying plants have no motion of their own to give, so they can smear or
