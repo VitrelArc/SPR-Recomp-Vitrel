@@ -233,10 +233,16 @@
 # brightens the brightest ones; 1 keeps ground ink close to the chosen color.
 # ink_floor_match = 0
 # Your player takes no damage (a fall into water puts you back on land with full health), shots and dodges cost no ink,
-# and gadgets and the Style Buff have no cooldown (the special still has to charge).
+# and gadgets and the tank ability have no cooldown (the Showstopper still has to charge).
 # cheat_god = 0
 # cheat_inf_ink = 0
 # cheat_no_cd = 0
+# The Showstopper gauge stays full, and a tank ability that has started keeps going.
+# cheat_full_special = 0
+# cheat_inf_style = 0
+# Damage to enemies and bosses times cheat_enemy_dmg_mult (1.5 to 10), the damage numbers show it too.
+# cheat_enemy_dmg = 0
+# cheat_enemy_dmg_mult = 2.0
 
 [audio]
 # none mixes without opening an audio device.

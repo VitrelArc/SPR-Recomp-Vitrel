@@ -1,6 +1,6 @@
 """Resolve the Raiders gameplay cheat hooks in the ExeFS selected for recompilation.
 
-Three independent patch sets on update 65536 (all off by default; runtime/cheat_play.c switches each set live via
+Six independent patch sets on update 65536 (all off by default; runtime/cheat_play.c switches each set live via
 rt_patch_switch when toggled in the F1 Mods/Cheats tab):
 
   1. `raidersgod` (TOTK_CHEAT_GOD, patch page +0x800):
@@ -27,6 +27,26 @@ rt_patch_switch when toggled in the F1 Mods/Cheats tab):
        the local human player ([PlayerBehavior + 0xe64] == 1).
      - PlayerBehavior::calc+0xb54c (0x244164c): `ldr w8, [x22, #4]` -> return 0 for the local human player so any
        in-progress Style Buff cooldown clears immediately when toggled on live.
+
+  4. `raidersspecial` (TOTK_CHEAT_FULL_SPECIAL, patch page +0x8c0):
+     - GadgetCoolTimeMgr::calc+0xef0 (0x2b5dc50): `ldr s1, [x8, #0x18c]` -> when the local player's Special is not
+       currently active, top up the Special gauge ([*[main+0x4dc4e48] + 0x18c]) to the equipped Special's required
+       points (s0) and return s1 = s0 so it stays full and ready while letting active Specials finish cleanly.
+
+  5. `raidersstylebuff` (TOTK_CHEAT_INF_STYLE, patch page +0x900):
+     - PlayerBehavior::calc+0xb598 (0x2441698): `stp w9, w11, [x22, #0x38]` -> for the local human player while alive
+       and active (w19 & 1 != 0), keep the tank ability going: Tank Surge by holding its timers ([x22 + 0x38] and
+       [x22 + 0x3c]), Tank Torrent and Tank Vortex by starting them again on the timer's last frame.
+
+  6. `raidersenemydmg` (TOTK_CHEAT_ENEMY_DMG, patch page +0x940):
+     - spl:DamageHelper::calc+0x50 (0x1ff40d0): `ldr x0, [x8, #0x50]` -> right before Life::calc (0x1e37120) applies
+       accumulated frame damage ([life + 0x60]), verify the DamageHelper belongs to an enemy actor
+       ([DamageHelper + 0x588] vtable main+0x4a20b80 -> actor = [accessor + 8] -> [actor + 0x6f0] == 1) and scale
+       positive [life + 0x60] by the configured multiplier (TOTK_CHEAT_ENEMY_DMG_MULT, 1.5x..10.0x, not one-hit kill).
+     - Damage number+0x614 (0x1ffc0f4): `ldr w8, [x20]` -> the number that pops up on a hit, and the color picked by its
+       size, use the same scaled damage. Display only.
+     - spl::SighterTarget (test range dummy) hit+0x60 (0x2269d20): `ldr w8, [x22]` -> the running total above the dummy
+       adds the same scaled damage. Display only.
 """
 
 import hashlib
@@ -40,11 +60,17 @@ from raiders_mouse import routine_bounds, routine_words
 SLOT_GOD = 0x800
 SLOT_INF_INK = 0x840
 SLOT_NO_CD = 0x880
+SLOT_SPECIAL = 0x8C0
+SLOT_STYLE_BUFF = 0x900
+SLOT_ENEMY_DMG = 0x940
 
 SETS = [
     ('raidersgod', 'TOTK_CHEAT_GOD', 0),
     ('raidersinfink', 'TOTK_CHEAT_INF_INK', 0),
     ('raidersnocd', 'TOTK_CHEAT_NO_CD', 0),
+    ('raidersspecial', 'TOTK_CHEAT_FULL_SPECIAL', 0),
+    ('raidersstylebuff', 'TOTK_CHEAT_INF_STYLE', 0),
+    ('raidersenemydmg', 'TOTK_CHEAT_ENEMY_DMG', 0),
 ]
 
 # Exact update-65536 function bounds and normalized SHA-256 digests.
@@ -56,18 +82,26 @@ FUNCTIONS = (
     (0x2B5CD60, 0x01E10, 'b3630ea60eaba4e1e9ee33e2b4d63aac835de967a83c93f89d5c017202181312'),  # GadgetCoolTimeMgr::calc
     (0x2402FC0, 0x018C0, 'd6876124c584931b7a00d4466584b5650fbfbf5deacb96c36341e8dcc1b92e95'),  # PlayerStyleBuff::start
     (0x2436100, 0x108E0, 'b59f4b6b8f06fa2bc02af0910189b5c6a6217bb6639c0be61d0f5182a8d938ba'),  # PlayerBehavior::calc
+    (0x1FF4080, 0x009B0, '07313e3c78b50d68a2386e15242e007358d0a75ff867990c84f9a6665d63820d'),  # spl:DamageHelper::calc
+    (0x1FFBAE0, 0x009C0, 'dbedca1a823c8ddec11c0a3e521c0498900d245fb76230f309dcb25e5e76e7c6'),  # damage number of a hit on an enemy
+    (0x2269CC0, 0x00660, 'd3746e95b45f27243fa6bc66c37bd28e7a25969c2fd4c22d9a8aa4561bb16074'),  # spl::SighterTarget (range dummy) hit
 )
 
 # (set_index, guest_offset, original_word, patch_page_slot)
 HOOKS = (
-    (0, 0x24280E4, 0x4A080128, SLOT_GOD + 0x00),      # Player::isNoDamage: eor w8, w9, w8
-    (0, 0x2428EDC, 0xB9400AB9, SLOT_GOD + 0x10),      # water/abyss rescue: ldr w25, [x21, #8]
-    (0, 0x2438400, 0xBD400260, SLOT_GOD + 0x20),      # PlayerBehavior::calc: ldr s0, [x19]
-    (1, 0x23F29D8, 0x1E270161, SLOT_INF_INK + 0x00),  # PlayerInk::consumeInk: fmov s1, w11
-    (2, 0x2B5F69C, 0xBD000100, SLOT_NO_CD + 0x00),    # GadgetCoolTimeMgr::onUseGadget: str s0, [x8]
-    (2, 0x2B5CE00, 0xBD000100, SLOT_NO_CD + 0x10),    # GadgetCoolTimeMgr::calc: str s0, [x8]
-    (2, 0x2403160, 0xB90006F3, SLOT_NO_CD + 0x20),    # PlayerStyleBuff::start: str w19, [x23, #4]
-    (2, 0x244164C, 0xB94006C8, SLOT_NO_CD + 0x30),    # PlayerBehavior::calc: ldr w8, [x22, #4]
+    (0, 0x24280E4, 0x4A080128, SLOT_GOD + 0x00),         # Player::isNoDamage: eor w8, w9, w8
+    (0, 0x2428EDC, 0xB9400AB9, SLOT_GOD + 0x10),         # water/abyss rescue: ldr w25, [x21, #8]
+    (0, 0x2438400, 0xBD400260, SLOT_GOD + 0x20),         # PlayerBehavior::calc: ldr s0, [x19]
+    (1, 0x23F29D8, 0x1E270161, SLOT_INF_INK + 0x00),     # PlayerInk::consumeInk: fmov s1, w11
+    (2, 0x2B5F69C, 0xBD000100, SLOT_NO_CD + 0x00),       # GadgetCoolTimeMgr::onUseGadget: str s0, [x8]
+    (2, 0x2B5CE00, 0xBD000100, SLOT_NO_CD + 0x10),       # GadgetCoolTimeMgr::calc: str s0, [x8]
+    (2, 0x2403160, 0xB90006F3, SLOT_NO_CD + 0x20),       # PlayerStyleBuff::start: str w19, [x23, #4]
+    (2, 0x244164C, 0xB94006C8, SLOT_NO_CD + 0x30),       # PlayerBehavior::calc: ldr w8, [x22, #4]
+    (3, 0x2B5DC50, 0xBD418D01, SLOT_SPECIAL + 0x00),     # GadgetCoolTimeMgr::calc: ldr s1, [x8, #0x18c]
+    (4, 0x2441698, 0x29072EC9, SLOT_STYLE_BUFF + 0x00),  # PlayerBehavior::calc: stp w9, w11, [x22, #0x38]
+    (5, 0x1FF40D0, 0xF9402900, SLOT_ENEMY_DMG + 0x00),   # spl:DamageHelper::calc: ldr x0, [x8, #0x50]
+    (5, 0x1FFC0F4, 0xB9400288, SLOT_ENEMY_DMG + 0x10),   # damage number: ldr w8, [x20]
+    (5, 0x2269D20, 0xB94002C8, SLOT_ENEMY_DMG + 0x20),   # range dummy's total: ldr w8, [x22]
 )
 
 

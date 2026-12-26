@@ -246,6 +246,66 @@ static void draw_ink_detail(float scale, bool avail) {
 static bool god_available(void) { return cheat_god_available() != 0; }
 static bool inf_ink_available(void) { return cheat_inf_ink_available() != 0; }
 static bool no_cd_available(void) { return cheat_no_cd_available() != 0; }
+static bool special_available(void) { return cheat_special_available() != 0; }
+static bool style_buff_available(void) { return cheat_style_buff_available() != 0; }
+static bool enemy_dmg_available(void) { return cheat_enemy_dmg_available() != 0; }
+
+static void enemy_dmg_write_mult(float mult) {
+    if (mult < 1.5f) mult = 1.5f;
+    if (mult > 10.0f) mult = 10.0f;
+    char buf[16];
+    snprintf(buf, sizeof buf, "%.1f", mult);
+    if (strcmp(cfg_value("TOTK_CHEAT_ENEMY_DMG_MULT"), buf) != 0) {
+        cfg_set("TOTK_CHEAT_ENEMY_DMG_MULT", buf);
+        opt_save_soon();
+        cheat_play_poll_cfg();
+    }
+}
+
+static void draw_enemy_dmg_detail(float scale, bool avail) {
+    ImGui::PushTextWrapPos(0);
+    ImGui::TextUnformatted(menu_text(UI_MENU_CHEAT_ENEMY_DMG_DESC));
+    if (!avail) {
+        ImGui::Spacing();
+        ImGui::TextColored(opt_warn(), "%s", menu_text(UI_MENU_CHEAT_VERSION));
+    } else if (cfg_from_env("TOTK_CHEAT_ENEMY_DMG_MULT")) {
+        ImGui::Spacing();
+        ImGui::TextColored(opt_warn(), "%s TOTK_CHEAT_ENEMY_DMG_MULT", menu_text(UI_MENU_SET_BY_ENV));
+    }
+    ImGui::PopTextWrapPos();
+    ImGui::Spacing();
+
+    bool locked = !avail || cfg_from_env("TOTK_CHEAT_ENEMY_DMG_MULT") != 0;
+    ImGui::BeginDisabled(locked);
+
+    float mult = cheat_enemy_dmg_mult();
+    static const float kPresets[] = {1.5f, 2.0f, 3.0f, 5.0f, 10.0f};
+    float avail_w = ImGui::GetContentRegionAvail().x;
+    float gap = 8.0f * scale;
+    float btn_w = floorf((avail_w - gap * (IM_ARRAYSIZE(kPresets) - 1)) / IM_ARRAYSIZE(kPresets));
+    for (int i = 0; i < (int)IM_ARRAYSIZE(kPresets); i++) {
+        if (i > 0) ImGui::SameLine(0.0f, gap);
+        char lbl[24];
+        if (kPresets[i] == floorf(kPresets[i])) snprintf(lbl, sizeof lbl, "%.0fx###dmg_p%d", kPresets[i], i);
+        else snprintf(lbl, sizeof lbl, "%.1fx###dmg_p%d", kPresets[i], i);
+        bool active = fabsf(mult - kPresets[i]) < 0.05f;
+        if (active) ImGui::PushStyleColor(ImGuiCol_Button, opt_accent());
+        if (ImGui::Button(lbl, ImVec2(btn_w, 0.0f))) enemy_dmg_write_mult(kPresets[i]);
+        if (active) ImGui::PopStyleColor();
+    }
+
+    ImGui::Spacing();
+    char slbl[96];
+    snprintf(slbl, sizeof slbl, "%s###enemy_dmg_mult", menu_text(UI_MENU_CHEAT_ENEMY_DMG_MULT));
+    float lbl_w = ImGui::CalcTextSize(menu_text(UI_MENU_CHEAT_ENEMY_DMG_MULT)).x + 14.0f * scale;
+    ImGui::SetNextItemWidth(fmaxf(140.0f * scale, avail_w - lbl_w));
+    if (ImGui::SliderFloat(slbl, &mult, 1.5f, 10.0f, "%.1fx")) {
+        mult = floorf(mult * 2.0f + 0.5f) * 0.5f;   // clean 0.5x steps
+        enemy_dmg_write_mult(mult);
+    }
+
+    ImGui::EndDisabled();
+}
 
 // ---- Cheat registry: add future cheats here, each next to the others of its group.
 static const CheatDef kCheats[] = {
@@ -261,6 +321,12 @@ static const CheatDef kCheats[] = {
      inf_ink_available, UI_MENU_CHEAT_VERSION, NULL},
     {UI_MENU_CHEAT_GROUP_PLAY, "TOTK_CHEAT_NO_CD", UI_MENU_CHEAT_NO_CD, UI_MENU_CHEAT_NO_CD_DESC,
      no_cd_available, UI_MENU_CHEAT_VERSION, NULL},
+    {UI_MENU_CHEAT_GROUP_PLAY, "TOTK_CHEAT_FULL_SPECIAL", UI_MENU_CHEAT_SPECIAL, UI_MENU_CHEAT_SPECIAL_DESC,
+     special_available, UI_MENU_CHEAT_VERSION, NULL},
+    {UI_MENU_CHEAT_GROUP_PLAY, "TOTK_CHEAT_INF_STYLE", UI_MENU_CHEAT_STYLE_BUFF, UI_MENU_CHEAT_STYLE_BUFF_DESC,
+     style_buff_available, UI_MENU_CHEAT_VERSION, NULL},
+    {UI_MENU_CHEAT_GROUP_PLAY, "TOTK_CHEAT_ENEMY_DMG", UI_MENU_CHEAT_ENEMY_DMG, UI_MENU_CHEAT_ENEMY_DMG_DESC,
+     enemy_dmg_available, UI_MENU_CHEAT_VERSION, draw_enemy_dmg_detail},
 };
 
 // One toggle row in the left cheat list: matches option_rows.cpp styling, toggles on A / Enter / Click,
