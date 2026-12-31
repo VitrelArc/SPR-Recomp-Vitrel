@@ -59,7 +59,8 @@ Without these, no made frames are produced (one log line says why) and presentat
   refresh at most, so the two presents of a game frame fit; below that the log names the refresh and the rate needed,
   and the rate is followed while refused. AMD's driver has no mailbox: `mailbox` falls back to FIFO relaxed there.
 - Window texture format 8-bit UNORM (RGBA8 or BGRA8) with blit-source support.
-- Not with native HDR output (the picture holds PQ code values, which cannot be blended).
+- With the game's own HDR output the frames are made from its Rec. 2020 PQ picture in RGB10A2: PQ steps are about even to
+  the eye, as sRGB's are, and AMD's code is told the transfer function. A GPU that cannot write that format gets none.
 
 If set-up fails (missing push descriptors, format support, pipeline or image creation, fence timeout, submit failure), the pass turns itself off for the session.
 

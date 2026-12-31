@@ -1,6 +1,7 @@
 // HDR output (hdr = 1, experimental): an HDR10 swapchain (Rec. 2020 primaries, PQ) and a final pass that lifts the
-// game's SDR picture into it. Settings: hdr (read at start), hdr_peak_nits (the display's peak), hdr_game_nits (the
-// picture's white, "paper white") and hdr_ui_nits (the in-game menu's white; the game's HUD is part of the picture and follows hdr_game_nits), the three read when the settings change. With
+// game's SDR picture into it. Settings: hdr (a change rebuilds the swapchain, vk_present.c hdr_live), hdr_peak_nits (the
+// display's peak), hdr_game_nits (the picture's white, "paper white") and hdr_ui_nits (the in-game menu's white; the
+// game's HUD is part of the picture and follows hdr_game_nits), the three read when the settings change. With
 // hdr = 0 nothing here runs and the present is what it was.
 //
 // The present chain on an HDR10 swapchain: game -> FSR -> SMAA -> vk_hdr_record -> menu. FSR and SMAA work on an 8-bit
@@ -25,14 +26,11 @@
 
 // ---- settings
 
-static int g_wanted = -1;
+static int g_off;
 
-int vk_hdr_wanted(void) {
-    if (g_wanted < 0) g_wanted = cfg_bool("TOTK_HDR");
-    return g_wanted;
-}
+int vk_hdr_wanted(void) { return !__atomic_load_n(&g_off, __ATOMIC_ACQUIRE) && cfg_bool("TOTK_HDR"); }
 
-void vk_hdr_off(void) { g_wanted = 0; }
+void vk_hdr_off(void) { __atomic_store_n(&g_off, 1, __ATOMIC_RELEASE); }
 
 // The three nits, read again when the settings change.
 typedef struct { float peak, game, ui; } Nits;
@@ -53,6 +51,25 @@ static Nits nits(void) {
         plat_mutex_unlock(&N.lock);
     }
     return N.snap[__atomic_load_n(&N.cur, __ATOMIC_ACQUIRE)];
+}
+
+void vk_hdr_nits(float *white, float *peak) {
+    Nits n = nits();
+    *white = n.game, *peak = n.peak;
+}
+
+// The nits' defaults from the display: its peak, and as white what the system shows SDR content with, so HDR is as bright
+// as the desktop and the SDR picture. A quarter of the peak stays for highlights.
+static void display_defaults(void) {
+    double peak = 0, white = 0;
+    static int said_peak, said_white;
+    if (!gfx_window_hdr_display(&peak, &white)) return;
+    int p = (int)(fmin(fmax(peak, 400), 10000) + 0.5);
+    int w = (int)(fmin(fmin(fmax(white, 80), 500), p * 0.75) + 0.5);
+    cfg_hdr_display(p, w);
+    if (p == said_peak && w == said_white) return;
+    said_peak = p, said_white = w;
+    rt_log("hdr: the display: peak %.0f nits, SDR white %.0f; defaults: peak %d, white %d", peak, white, p, w);
 }
 
 // ---- swapchain
@@ -83,6 +100,7 @@ int vk_hdr_surface_format(const VkSurfaceFormatKHR *f, uint32_t n, VkSurfaceForm
             if (f[i].colorSpace == VK_COLOR_SPACE_HDR10_ST2084_EXT &&
                 f[i].format == (pass ? VK_FORMAT_A2R10G10B10_UNORM_PACK32 : VK_FORMAT_A2B10G10R10_UNORM_PACK32)) {
                 *out = f[i];
+                display_defaults();
                 if (!logged) rt_log("hdr: HDR10 swapchain (format %d)", (int)f[i].format);
                 logged = 1;
                 return 1;
@@ -375,6 +393,20 @@ static float pq_nits(float e) {
     const float m1 = 0.1593017578125f, m2 = 78.84375f, c1 = 0.8359375f, c2 = 18.8515625f, c3 = 18.6875f;
     float p = powf(e, 1.0f / m2);
     return 10000.0f * powf(fmaxf(p - c1, 0.0f) / (c2 - c3 * p), 1.0f / m1);
+}
+
+static float pq_code(float nits) {
+    const float m1 = 0.1593017578125f, m2 = 78.84375f, c1 = 0.8359375f, c2 = 18.8515625f, c3 = 18.6875f;
+    float y = powf(fminf(fmaxf(nits / 10000.0f, 0.0f), 1.0f), m1);
+    return powf((c1 + c2 * y) / (1.0f + c3 * y), m2);
+}
+
+// An sRGB colour as the PQ code values an HDR10 swapchain image is cleared with, its white at the menu's nits.
+void vk_hdr_ui_color(float rgb[3]) {
+    static const float m[9] = {0.6274f, 0.3293f, 0.0433f, 0.0691f, 0.9195f, 0.0114f, 0.0164f, 0.0880f, 0.8956f};
+    float c[3], ui = nits().ui;
+    for (int k = 0; k < 3; k++) c[k] = rgb[k] <= 0.04045f ? rgb[k] / 12.92f : powf((rgb[k] + 0.055f) / 1.055f, 2.4f);
+    for (int k = 0; k < 3; k++) rgb[k] = pq_code((m[3 * k] * c[0] + m[3 * k + 1] * c[1] + m[3 * k + 2] * c[2]) * ui);
 }
 
 void vk_hdr_to_srgb8(const uint8_t *in, uint8_t *out, size_t px, int a2r) {

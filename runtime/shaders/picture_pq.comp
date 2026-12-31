@@ -1,0 +1,21 @@
+#version 450
+// The picture before the HUD, as the game's own HDR mode would show it (runtime/vk_frame_inputs.c record_picture): linear
+// Rec. 709 with 1.0 at the paper white goes to Rec. 2020 in nits and PQ code values, as the game's last pass does it.
+// PQ: SMPTE ST 2084; the matrix: ITU-R BT.2087.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(binding = 0) uniform sampler2D src;
+layout(binding = 1, rgb10_a2) uniform writeonly image2D dst;
+layout(push_constant) uniform P { vec4 p; } pc;   // width, height, the paper white in nits
+
+vec3 pq(vec3 nits) {
+    const float m1 = 0.1593017578125, m2 = 78.84375, c1 = 0.8359375, c2 = 18.8515625, c3 = 18.6875;
+    vec3 y = pow(clamp(nits / 10000.0, 0.0, 1.0), vec3(m1));
+    return pow((c1 + c2 * y) / (1.0 + c3 * y), vec3(m2));
+}
+
+void main() {
+    ivec2 g = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(g, ivec2(pc.p.xy)))) return;
+    const mat3 to2020 = mat3(0.6274, 0.0691, 0.0164, 0.3293, 0.9195, 0.0880, 0.0433, 0.0114, 0.8956);
+    imageStore(dst, g, vec4(pq(to2020 * texelFetch(src, g, 0).rgb * pc.p.z), 1.0));
+}

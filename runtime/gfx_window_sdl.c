@@ -155,6 +155,7 @@ static void refresh_rate_update(void) {
     gfx_window_set_refresh(hz);
 }
 
+int gfx_window_hdr_display(double *peak, double *white) { (void)peak, (void)white; return 0; }
 int gfx_window_os_hdr(void) { return -1; }   // the surface's formats decide (vk_hdr_surface_format)
 
 int gfx_window_monitor_size(int *w, int *h) {
