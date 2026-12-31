@@ -230,6 +230,8 @@ void plat_mem_fault_hook(int (*fn)(uint64_t addr));
 // Starts this program again with the same arguments and ends this process with the new one's exit code (Windows), or
 // replaces this process with it (Linux). Environment changes made before the call are passed on.
 _Noreturn void plat_reexec(void);
+// Starts a detached copy of this executable with the same arguments (does not wait). Returns 1 on success.
+int plat_relaunch(void);
 
 // A crash in this executable's own code (an access violation, an illegal instruction, a division by zero, a stack
 // overflow) goes to fn, which reports it and must end the process. Faults in other modules (drivers) are left to the
@@ -398,6 +400,8 @@ int plat_clipboard_set(const char *utf8);                 // replaces the clipbo
 int plat_clipboard_set_private(const char *utf8);         // the same, kept out of Windows' clipboard history and cloud copy
 int plat_clipboard_get(char *out, size_t cap);            // UTF-8 clipboard text into out; 0 when empty, missing or over cap
 int plat_open_folder(const char *path);                   // shows the folder in the file manager; 1 on success
+// Opens the system folder picker dialog (blocking; call from a worker thread). Writes UTF-8 path into out; 1 picked.
+int plat_pick_folder(const char *title, char *out, size_t cap);
 
 // ---- dynamic libraries: a library some machines lack (a GPU vendor's), loaded at run time. A bare name is searched
 // in the system directories only. NULL when missing.

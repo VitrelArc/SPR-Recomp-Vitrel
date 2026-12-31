@@ -25,6 +25,7 @@
 #include "host.h"
 #include "platform/platform.h"
 #include "romfs_path.h"
+#include "save_mgr.h"
 
 #define TOTK_APPLICATION_ID RT_APPLICATION_ID   // name kept from TotK Recomp
 #define FILE_BASE 0x200000000ull
@@ -582,6 +583,7 @@ static void storage_init(void *param) {
     snprintf(new_root, sizeof new_root, "%s/new", tx_root);
     snprintf(old_root, sizeof old_root, "%s/old", tx_root);
     save_recover();   // before save_root is created: an absent save_root means a commit to complete
+    save_mgr_apply_pending(profile, save_root);
     make_dirs(save_root);
     snprintf(p, sizeof p, "%s/temp", profile);
     remove_tree(p);
@@ -601,6 +603,27 @@ static void ready(void) {
 void fs_host_set_profile(const char *dir) {
     if (plat_cas32(&storage_ready, 0, 0)) rt_fatal("fs_host_set_profile after the first storage use");
     need(dir && snprintf(profile, sizeof profile, "%s", dir) < (int)sizeof profile, "profile path");
+}
+
+int fs_host_save_paths(char *profile_out, size_t pcap, char *save_out, size_t scap) {
+    ready();
+    if (profile_out && pcap) snprintf(profile_out, pcap, "%s", profile);
+    if (save_out && scap) snprintf(save_out, scap, "%s", save_root);
+    return *profile && *save_root;
+}
+
+int fs_host_copy_active_save(const char *dst) {
+    if (!dst || !*dst) return -1;
+    ready();
+    save_wait_commit();
+    plat_mutex_lock(&tx_lock);
+    const char *src = newest_save();
+    int n = 0, linked = 0, rc = 0;
+    uint64_t bytes = 0;
+    if (exists(src)) rc = copy_tree(src, dst, NULL, 0, &n, &linked, &bytes);
+    else make_dirs(dst);
+    plat_mutex_unlock(&tx_lock);
+    return rc;
 }
 
 // ---- mounts and paths

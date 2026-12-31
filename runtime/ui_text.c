@@ -253,6 +253,12 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                                   "keyboard stays quiet until the window is in front again. Off, it pauses when its "
                                   "window loses focus, as on the Switch when Home is pressed; a load interrupted that "
                                   "way can stop for good.",
+    [UI_MENU_SAVE_GROUP] = "Saves",
+    [UI_MENU_SAVE_MGR] = "Save manager",
+    [UI_MENU_SAVE_MGR_DESC] = "Manage multiple save slots, create or restore manual and automatic backups, and import or "
+                              "export save folders. Switching or restoring the active save applies safely on restart.",
+    [UI_MENU_SAVE_OPEN_FOLDER] = "Open saves folder",
+    [UI_MENU_SAVE_OPEN_FOLDER_DESC] = "Opens the profile folder that holds your save slots and backups.",
 
     [UI_MENU_VOLUME] = "Volume", [UI_MENU_VOLUME_DESC] = "Master volume of the game.",
     [UI_MENU_AUDIO_CHANNELS] = "Speakers",
@@ -946,6 +952,13 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
                                   "действует, пока окно не вернётся на передний план. Выключено: игра встаёт на паузу, "
                                   "когда окно теряет фокус, как на Switch при нажатии Home; прерванная так загрузка "
                                   "может остановиться насовсем.",
+    [UI_MENU_SAVE_GROUP] = "Сохранения",
+    [UI_MENU_SAVE_MGR] = "Менеджер сохранений",
+    [UI_MENU_SAVE_MGR_DESC] = "Управление несколькими слотами сохранений, создание и восстановление ручных и "
+                              "автоматических резервных копий, импорт и экспорт папок сохранений. Переключение или "
+                              "восстановление активного сохранения применяется безопасно при перезапуске.",
+    [UI_MENU_SAVE_OPEN_FOLDER] = "Открыть папку сохранений",
+    [UI_MENU_SAVE_OPEN_FOLDER_DESC] = "Открывает папку профиля со слотами сохранений и резервными копиями.",
 
     [UI_MENU_VOLUME] = "Громкость", [UI_MENU_VOLUME_DESC] = "Общая громкость игры.",
     [UI_MENU_AUDIO_CHANNELS] = "Динамики",
@@ -1616,6 +1629,12 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_ASSUME_FOCUS_DESC] = "켜면(기본값) 다른 창을 사용하는 동안에도 게임이 계속 실행되며, 창이 다시 앞으로 올 때까지 "
                                   "키보드 입력은 무시됩니다. 끄면 Switch에서 HOME을 눌렀을 때처럼 창이 포커스를 잃으면 "
                                   "일시 정지됩니다. 이렇게 중단된 로딩은 영영 멈출 수 있습니다.",
+    [UI_MENU_SAVE_GROUP] = "저장 데이터",
+    [UI_MENU_SAVE_MGR] = "저장 데이터 관리자",
+    [UI_MENU_SAVE_MGR_DESC] = "여러 저장 슬롯을 관리하고, 수동 및 자동 백업을 만들거나 복원하며, 저장 폴더를 가져오거나 "
+                              "내보냅니다. 활성 저장 데이터 전환이나 복원은 재시작 시 안전하게 적용됩니다.",
+    [UI_MENU_SAVE_OPEN_FOLDER] = "저장 폴더 열기",
+    [UI_MENU_SAVE_OPEN_FOLDER_DESC] = "저장 슬롯과 백업이 들어 있는 프로필 폴더를 엽니다.",
 
     [UI_MENU_VOLUME] = "음량", [UI_MENU_VOLUME_DESC] = "게임의 전체 음량입니다.",
     [UI_MENU_AUDIO_CHANNELS] = "스피커",

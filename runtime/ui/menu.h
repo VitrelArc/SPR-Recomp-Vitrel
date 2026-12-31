@@ -70,6 +70,7 @@ int menu_font_check(void);
 // ---- what the menu asks of the platform side (gfx_window_win.c, gfx_window_sdl.c)
 void gfx_window_apply_settings(void);     // TOTK_FULLSCREEN or TOTK_WINDOW_SIZE changed: the window follows
 void gfx_window_request_close(void);      // as the window's close button: the process ends
+void gfx_window_request_restart(void);    // clean close, then relaunches the game with the same arguments
 int gfx_cfg_window_mode(void);               // 0 windowed, 1 borderless, 2 fullscreen
 int gfx_cfg_fullscreen(void);                // the window covers the monitor: mode 1 or 2
 int gfx_window_monitor_size(int *w, int *h);   // pixels of the monitor the window is on; 0 when unknown

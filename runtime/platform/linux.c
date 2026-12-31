@@ -1068,6 +1068,28 @@ void plat_reexec(void) {
     _exit(70);
 }
 
+int plat_relaunch(void) {
+    static char args[16384];
+    char *argv[256];
+    int argc = 0;
+    FILE *f = fopen("/proc/self/cmdline", "rb");
+    size_t n = f ? fread(args, 1, sizeof args - 1, f) : 0;
+    if (f) fclose(f);
+    if (!n) return 0;
+    args[n] = 0;
+    for (size_t i = 0; i < n && argc < 255; i += strlen(args + i) + 1) argv[argc++] = args + i;
+    argv[argc] = NULL;
+    fflush(stdout);
+    fflush(stderr);
+    posix_spawnattr_t a;
+    posix_spawnattr_init(&a);
+    posix_spawnattr_setflags(&a, POSIX_SPAWN_SETSID);
+    pid_t pid;
+    int e = posix_spawn(&pid, "/proc/self/exe", NULL, &a, argv, environ);
+    posix_spawnattr_destroy(&a);
+    return e == 0;
+}
+
 int plat_mem_read(uint64_t addr, void *out, size_t n) {
     struct iovec local = {out, n}, remote = {(void *)(uintptr_t)addr, n};
     return process_vm_readv(getpid(), &local, 1, &remote, 1, 0) == (ssize_t)n;
@@ -1515,6 +1537,44 @@ int plat_open_folder(const char *path) {
     if (e) return 0;
     plat_thread_spawn(reap_main, (void *)(intptr_t)pid, "reap", 64 << 10);
     return 1;
+}
+
+static int run_folder_tool(char *const argv[], char *out, size_t cap) {
+    int pfd[2];
+    if (pipe(pfd)) return 0;
+    posix_spawn_file_actions_t fa;
+    posix_spawn_file_actions_init(&fa);
+    posix_spawn_file_actions_addclose(&fa, pfd[0]);
+    posix_spawn_file_actions_adddup2(&fa, pfd[1], 1);
+    posix_spawn_file_actions_addclose(&fa, pfd[1]);
+    pid_t pid;
+    int e = posix_spawnp(&pid, argv[0], &fa, NULL, argv, environ);
+    posix_spawn_file_actions_destroy(&fa);
+    close(pfd[1]);
+    if (e) { close(pfd[0]); return 0; }
+    size_t len = 0;
+    for (;;) {
+        ssize_t r = read(pfd[0], out + len, cap - 1 - len);
+        if (r <= 0) break;
+        len += (size_t)r;
+        if (len + 1 >= cap) break;
+    }
+    close(pfd[0]);
+    int st = 0;
+    waitpid(pid, &st, 0);
+    while (len > 0 && (out[len - 1] == '\n' || out[len - 1] == '\r')) len--;
+    out[len] = 0;
+    return WIFEXITED(st) && WEXITSTATUS(st) == 0 && len > 0;
+}
+
+int plat_pick_folder(const char *title, char *out, size_t cap) {
+    if (!out || !cap) return 0;
+    out[0] = 0;
+    char *t = (char *)(title && *title ? title : "Select folder");
+    char *z[] = {"zenity", "--file-selection", "--directory", "--title", t, NULL};
+    if (run_folder_tool(z, out, cap)) return 1;
+    char *k[] = {"kdialog", "--getexistingdirectory", ".", "--title", t, NULL};
+    return run_folder_tool(k, out, cap);
 }
 
 // ---- dynamic libraries

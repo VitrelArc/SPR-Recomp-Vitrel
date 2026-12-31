@@ -34,8 +34,10 @@ static int g_font_bad;
 #include "ui/cheats_page.h"
 #include "ui/net_page.h"
 #include "ui/option_rows.h"
+#include "ui/save_page.h"
 
 extern "C" {
+#include "save_mgr.h"
 #include "cfg.h"
 #include "cheat_ink.h"
 #include "cheat_play.h"
@@ -945,7 +947,19 @@ static void tab_scaling(float scale) {
     opt_end();
 }
 
-static void tab_game(float scale) {
+// A button's result shown in its value for a few seconds: 1 done (done_text), -1 failed.
+struct ActionNote { uint64_t until; int result; };
+
+static const char *action_value(const ActionNote &a, UiTextId done_text) {
+    if (!a.result || plat_now_ns() > a.until) return "";
+    return menu_text(a.result > 0 ? done_text : UI_MENU_ACTION_FAILED);
+}
+
+static void action_done(ActionNote &a, bool ok) { a = {plat_now_ns() + 3000000000ull, ok ? 1 : -1}; }
+
+static bool tab_game(float scale, float bottom) {
+    if (saves_open()) return saves_tab(scale, bottom);
+    static ActionNote save_folder_note;
     opt_begin("##game", scale);
     if (!raiders()) {   // the frame limit and the clock follow Bananza's timing patch
         row_fps_limit();
@@ -958,7 +972,18 @@ static void tab_game(float scale) {
     static const UiTextId mode[] = {UI_MENU_MODE_DOCKED, UI_MENU_MODE_HANDHELD};
     opt_choice("TOTK_OPERATION_MODE", UI_MENU_OPERATION_MODE, mode, 2, UI_MENU_OPERATION_MODE_DESC);
     opt_toggle("TOTK_ASSUME_FOCUS", UI_MENU_ASSUME_FOCUS, UI_MENU_ASSUME_FOCUS_DESC);
+    opt_group(UI_MENU_SAVE_GROUP);
+    char summary[96];
+    saves_summary(summary, (int)sizeof summary);
+    if (opt_button("##save_mgr", UI_MENU_SAVE_MGR, UI_MENU_SAVE_MGR_DESC, summary))
+        saves_set_open(true);
+    if (opt_button("##save_folder", UI_MENU_SAVE_OPEN_FOLDER, UI_MENU_SAVE_OPEN_FOLDER_DESC,
+                   action_value(save_folder_note, UI_MENU_SAVE_OPEN_FOLDER))) {
+        char prof[PLAT_PATH_MAX];
+        if (!save_mgr_profile_dir(prof, sizeof prof) || !plat_open_folder(prof)) action_done(save_folder_note, false);
+    }
     opt_end();
+    return false;
 }
 
 static void tab_sound(float scale) {
@@ -1117,16 +1142,6 @@ static void reset_all(void) {
     opt_save_soon();
     rt_log("menu: reset %d settings to their defaults", done);
 }
-
-// A button's result shown in its value for a few seconds: 1 done (done_text), -1 failed.
-struct ActionNote { uint64_t until; int result; };
-
-static const char *action_value(const ActionNote &a, UiTextId done_text) {
-    if (!a.result || plat_now_ns() > a.until) return "";
-    return menu_text(a.result > 0 ? done_text : UI_MENU_ACTION_FAILED);
-}
-
-static void action_done(ActionNote &a, bool ok) { a = {plat_now_ns() + 3000000000ull, ok ? 1 : -1}; }
 
 #ifdef _WIN32
 // AMD's and NVIDIA's files (vendor_files.c): one row for each maker. A press asks first, a second one while it loads stops it.
@@ -1425,13 +1440,15 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
         ImGui::TextDisabled("%s", version);
     }
 
-    int step = g_modal || binds_modal() || (g_tab == TAB_CHEATS && cheats_modal())                       ? 0
+    int step = g_modal || binds_modal() || (g_tab == TAB_CHEATS && cheats_modal()) ||
+               (g_tab == TAB_GAME && saves_modal())                                                      ? 0
              : ImGui::IsKeyPressed(ImGuiKey_GamepadR1, false) || ImGui::IsKeyPressed(ImGuiKey_E, false) ? 1
              : ImGui::IsKeyPressed(ImGuiKey_GamepadL1, false) || ImGui::IsKeyPressed(ImGuiKey_Q, false) ? -1
                                                                                                          : 0;
     if (step) g_tab_request = (g_tab + step + menu_tab_count()) % menu_tab_count();
     if (g_tab_request >= 0) g_focus_page = g_tab_request;   // the new page's first row takes the cursor
 
+    bool saves_handled_back = false;
     const ImGuiStyle &st = ImGui::GetStyle();
     float bottom = ImGui::GetFrameHeight() + st.ItemSpacing.y * 2;
     if (ImGui::BeginTabBar("##tabs", ImGuiTabBarFlags_NoTabListScrollingButtons)) {
@@ -1439,6 +1456,7 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
             char label[128];
             snprintf(label, sizeof label, "  %s  ###tab%d", menu_text(kTabNames[k]), k);   // the id stays per language
             if (!ImGui::BeginTabItem(label, nullptr, g_tab_request == k ? ImGuiTabItemFlags_SetSelected : 0)) continue;
+            if (g_tab != k && g_tab == TAB_GAME) saves_set_open(false);
             g_tab = k;
             if (g_theme == 1 || g_theme == 2) {   // the theme's accent under the selected tab
                 ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
@@ -1449,6 +1467,7 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
             }
             if (g_focus_page == k) {
                 if (k == TAB_CHEATS) cheats_focus_first();
+                else if (k == TAB_GAME && saves_open()) saves_focus_first();
                 else opt_focus_first();
                 g_focus_page = -1;
             }
@@ -1460,7 +1479,7 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
             switch (k) {
             case TAB_SCREEN: tab_screen(scale); break;
             case TAB_SCALING: tab_scaling(scale); break;
-            case TAB_GAME: tab_game(scale); break;
+            case TAB_GAME: saves_handled_back = tab_game(scale, bottom); break;
             case TAB_SOUND: tab_sound(scale); break;
             case TAB_CONTROLS: tab_controls(scale); break;
             case TAB_MENU: tab_menu(scale); break;
@@ -1487,7 +1506,8 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
     if (ImGui::Button(cont, ImVec2(bw, 0))) set_open(0);
     ImGui::SameLine();
     if (ImGui::Button(quit, ImVec2(bw, 0))) gfx_window_request_close();
-    bool was_modal = g_modal || binds_modal() || (g_tab == TAB_CHEATS && cheats_modal());
+    bool was_modal = g_modal || binds_modal() || (g_tab == TAB_CHEATS && cheats_modal()) ||
+                     (g_tab == TAB_GAME && (saves_modal() || saves_handled_back));
     if (g_tab != TAB_ADVANCED && g_tab != TAB_NETWORK) g_modal = false;
     if (!was_modal && (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false)))
         set_open(0);

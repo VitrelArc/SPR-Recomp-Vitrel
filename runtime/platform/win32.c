@@ -9,6 +9,9 @@
 #include <psapi.h>
 #include <restartmanager.h>
 #include <shellapi.h>
+#define COBJMACROS
+#include <objbase.h>
+#include <shobjidl.h>
 #include <timeapi.h>
 #include <signal.h>
 #include <stdlib.h>
@@ -729,6 +732,21 @@ void plat_reexec(void) {
     ExitProcess(code);
 }
 
+int plat_relaunch(void) {
+    fflush(stdout);
+    fflush(stderr);
+    STARTUPINFOW si = {.cb = sizeof si};
+    PROCESS_INFORMATION pi;
+    wchar_t *cmd = _wcsdup(GetCommandLineW());
+    if (!cmd) return 0;
+    BOOL ok = CreateProcessW(NULL, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi);
+    free(cmd);
+    if (!ok) return 0;
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return 1;
+}
+
 int plat_mem_read(uint64_t addr, void *out, size_t n) {
     SIZE_T got = 0;
     return ReadProcessMemory(GetCurrentProcess(), (const void *)(uintptr_t)addr, out, n, &got) && got == n;
@@ -1311,6 +1329,43 @@ int plat_open_folder(const char *path) {
     if (!t) return free(w), 0;
     CloseHandle(t);
     return 1;
+}
+
+int plat_pick_folder(const char *title, char *out, size_t cap) {
+    static const CLSID clsid_open_dlg = {0xdc1c5a9c, 0xe88a, 0x4dde, {0xa5, 0xa1, 0x60, 0xf8, 0x2a, 0x20, 0xae, 0xf7}};
+    static const IID iid_open_dlg = {0xd57c7288, 0xd4ad, 0x4768, {0xbe, 0x02, 0x9d, 0x96, 0x95, 0x32, 0xd9, 0x60}};
+    if (!out || !cap) return 0;
+    out[0] = 0;
+    HRESULT hr = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+    int did_init = SUCCEEDED(hr);
+    if (FAILED(hr) && hr != RPC_E_CHANGED_MODE) return 0;
+    IFileOpenDialog *dlg = NULL;
+    int ok = 0;
+    if (SUCCEEDED(CoCreateInstance(&clsid_open_dlg, NULL, CLSCTX_INPROC_SERVER, &iid_open_dlg, (void **)&dlg)) && dlg) {
+        DWORD opts = 0;
+        if (SUCCEEDED(IFileOpenDialog_GetOptions(dlg, &opts)))
+            IFileOpenDialog_SetOptions(dlg, opts | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
+        if (title && *title) {
+            wchar_t wt[256];
+            if (widen(title, wt, 256)) IFileOpenDialog_SetTitle(dlg, wt);
+        }
+        if (SUCCEEDED(IFileOpenDialog_Show(dlg, NULL))) {
+            IShellItem *item = NULL;
+            if (SUCCEEDED(IFileOpenDialog_GetResult(dlg, &item)) && item) {
+                PWSTR wpath = NULL;
+                if (SUCCEEDED(IShellItem_GetDisplayName(item, SIGDN_FILESYSPATH, &wpath)) && wpath) {
+                    int n = WideCharToMultiByte(CP_UTF8, 0, wpath, -1, out, (int)cap, NULL, NULL);
+                    ok = n > 1 && n <= (int)cap;
+                    CoTaskMemFree(wpath);
+                }
+                IShellItem_Release(item);
+            }
+        }
+        IFileOpenDialog_Release(dlg);
+    }
+    if (did_init) CoUninitialize();
+    if (!ok) out[0] = 0;
+    return ok;
 }
 
 // ---- dynamic libraries

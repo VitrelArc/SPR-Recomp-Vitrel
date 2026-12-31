@@ -83,6 +83,14 @@ void gfx_exit_release(void) {
     plat_rmutex_unlock(&g_start_lock);
 }
 
+static volatile int32_t g_restart_on_exit;
+void gfx_window_request_close(void);
+
+void gfx_window_request_restart(void) {
+    plat_xchg32(&g_restart_on_exit, 1);
+    gfx_window_request_close();
+}
+
 // The window thread must keep pumping messages: on the SDL back end the present thread asks it for the window size,
 // and vk_present_drain waits for that thread. So the exit runs on its own thread and gfx_window_closed returns at once.
 static void exit_main(void *arg) {
@@ -92,6 +100,7 @@ static void exit_main(void *arg) {
     gfx_backend()->save();
     prof_write();   // plat_exit runs no atexit handlers
     gfx_exit_release();
+    if (plat_cas32(&g_restart_on_exit, 0, 0)) plat_relaunch();
     plat_exit(0);
 }
 
@@ -105,6 +114,7 @@ void gfx_window_closed(void) {
         gfx_backend()->save();
         prof_write();
         input_shutdown();
+        if (plat_cas32(&g_restart_on_exit, 0, 0)) plat_relaunch();
         plat_exit(0);
     }
 }

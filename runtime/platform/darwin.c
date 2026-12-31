@@ -1065,6 +1065,15 @@ _Noreturn void plat_reexec(void) {
     _exit(70);
 }
 
+int plat_relaunch(void) {
+    char exe[PATH_MAX];
+    if (!plat_exe_path(exe, sizeof exe)) return 0;
+    fflush(stdout);
+    fflush(stderr);
+    pid_t pid;
+    return posix_spawn(&pid, exe, NULL, NULL, *_NSGetArgv(), environ) == 0;
+}
+
 int plat_mem_read(uint64_t addr, void *out, size_t n) {
     if (!n) return 1;
     mach_vm_size_t got = 0;
@@ -1495,6 +1504,38 @@ int plat_open_folder(const char *path) {
     if (e) return 0;
     plat_thread_spawn(reap_main, (void *)(intptr_t)pid, "reap", 64 << 10);
     return 1;
+}
+
+int plat_pick_folder(const char *title, char *out, size_t cap) {
+    (void)title;
+    if (!out || !cap) return 0;
+    out[0] = 0;
+    int pfd[2];
+    if (pipe(pfd)) return 0;
+    posix_spawn_file_actions_t fa;
+    posix_spawn_file_actions_init(&fa);
+    posix_spawn_file_actions_addclose(&fa, pfd[0]);
+    posix_spawn_file_actions_adddup2(&fa, pfd[1], 1);
+    posix_spawn_file_actions_addclose(&fa, pfd[1]);
+    char *argv[] = {"/usr/bin/osascript", "-e", "POSIX path of (choose folder)", NULL};
+    pid_t pid;
+    int e = posix_spawn(&pid, argv[0], &fa, NULL, argv, environ);
+    posix_spawn_file_actions_destroy(&fa);
+    close(pfd[1]);
+    if (e) { close(pfd[0]); return 0; }
+    size_t len = 0;
+    for (;;) {
+        ssize_t r = read(pfd[0], out + len, cap - 1 - len);
+        if (r <= 0) break;
+        len += (size_t)r;
+        if (len + 1 >= cap) break;
+    }
+    close(pfd[0]);
+    int st = 0;
+    waitpid(pid, &st, 0);
+    while (len > 0 && (out[len - 1] == '\n' || out[len - 1] == '\r')) len--;
+    out[len] = 0;
+    return WIFEXITED(st) && WEXITSTATUS(st) == 0 && len > 0;
 }
 
 // ---- dynamic libraries
