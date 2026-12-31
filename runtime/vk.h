@@ -154,6 +154,12 @@ void vk_smaa_release(void);   // before the device goes away
 // vk_thumbs_frame for the game's frame.
 int vk_fg_record(VkImage src, VkFormat fmt, int w, int h, const int crop[4]);
 void vk_fg_show(int (*pending)(void), uint64_t frame);
+// Lifetime generated presents; active, if requested: 0 when generation is off or made no frame lately, else what makes
+// them: 2 the built-in 2x, 3 or 4 that version of AMD's FSR.
+uint64_t vk_fg_counts(int *active);
+// Generation is on, but a frame within the last second got no made frame because the game runs too fast for 2x on this
+// display: the highest rate that gets them. 0: not so.
+int vk_fg_paused(void);
 void vk_fg_release(void);   // before the device goes away
 // Colour adjustment on the present (vk_color.c): with TOTK_COLOR_* away from their defaults, records a pass that writes
 // src's crop rectangle {x, y, w, h}, adjusted, into an RGBA16F image of that size in GENERAL and returns it (the caller

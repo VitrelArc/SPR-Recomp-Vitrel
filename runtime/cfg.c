@@ -55,7 +55,8 @@ static const char *const known[] = {
 
 // The totk.ini section a key cfg_set may write goes to when the file lacks it (spr.ini.example's sections).
 static const struct { const char *key, *section; } sections[] = {
-    {"RAIDERS_TICK", "frame rate"}, {"FPS_LIMIT", "frame rate"}, {"FPS60", "frame rate"},
+    {"RAIDERS_TICK", "testing"}, {"RAIDERS_TICK_SLOW", "testing"},
+    {"FPS_LIMIT", "frame rate"}, {"FPS60", "frame rate"},
     {"REALTIME", "frame rate"}, {"CLOTH_REALTIME", "frame rate"}, {"HIGHFPS_FIX", "frame rate"},
     {"FULLSCREEN", "display"}, {"WINDOW_MODE", "display"}, {"WINDOW_SIZE", "display"}, {"WINDOW_POS", "display"}, {"WINDOW_NOFOCUS", "display"}, {"PERF_OVERLAY", "display"}, {"VK_PRESENT", "display"},
     {"GPU_INDEX", "display"}, {"GPU_NAME", "display"}, {"OUTPUT_RES", "display"}, {"RENDER_SCALE", "display"}, {"RAIDERS_RES", "display"}, {"RAIDERS_3D", "display"}, {"RAIDERS_WIDE", "display"}, {"UPSCALER", "display"},
@@ -129,8 +130,10 @@ static const CfgMeta metas[] = {
     {"DEVICE_PROFILE", "auto", "auto|desktop|deck", RESTART},
     // Game
     {"FPS_LIMIT", "60", "30|40|45|60|90|120|144|display|unlimited", LIVE}, {"FPS60", "1", "0|1", LIVE},
-    {"RAIDERS_TICK", "off", "off|auto|once|2|3|4", RESTART},   // raiders_tick.c; patches.c reads the off words
-    {"RAIDERS_3D", "game", "full|game|balanced|performance|ultra", LIVE},   // raiders_3d.c; full: resolution.c raiders_scene_build
+    {"RAIDERS_TICK", "auto", "0|auto|once|2|3|4", RESTART},
+    {"RAIDERS_TICK_SLOW", "0", "0..100", RESTART},
+    {"RAIDERS_3D", "game", "full|game|balanced|performance|ultra", LIVE},   // resolution.c raiders_scene_build
+    {"RAIDERS_UPSCALER", "fsr1", "fsr1|fsr3|fsr4|dlss", LIVE},   // vk_upscale.c
     {"REALTIME", "1", "0|1", RESTART}, {"CLOTH_REALTIME", "1", "0|1", RESTART},
     {"HIGHFPS_FIX", "1", "0|1", RESTART},
     {"LANG", "", "ja|en-US|fr|de|it|es|zh-CN|ko|nl|pt|ru|zh-TW|en-GB|fr-CA|es-419|zh-Hans|zh-Hant|pt-BR", RESTART},

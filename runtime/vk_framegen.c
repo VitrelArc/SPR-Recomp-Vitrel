@@ -8,7 +8,8 @@
 //   3. the frame at t = 0.5 blends the last frame moved back and the new one forward along the vectors.
 // The present thread (vk_backend.c present_main) calls vk_fg_record with the game's texture before its blit, then, when a
 // made frame exists, vk_fg_show in place of the blit: the made frame goes through vk_present_image, the history copy of
-// the game's frame through vk_present_blit, and its flip waits until half an interval after the made one. Both go
+// the game's frame through vk_present_blit, and its flip waits until half an interval after the made one (under FIFO
+// each lands on a vblank, so 2x needs a display of at least 2.1 times the game's rate: fg_pace_fifo_ok). Both go
 // through the whole present chain (colour, FSR, SMAA, HDR, overlay), so the overlay is never interpolated. The game's
 // texture is read only by the command buffer vk_fg_record submits, and the swapchain is touched only through
 // vk_present_image and vk_present_flip.
@@ -65,6 +66,14 @@ static struct {
     int64_t interval;     // the game's frame interval, fg_pace_interval
     // the 5 s log
     uint64_t t0, real, made_n, no_hist, hitch, over, crop, cut, late;
+    uint64_t by_fsr, no_fsr, no_in, broke;   // made by FSR; by the built-in passes: FSR not ready, no inputs, no history
+    // ... and the shown frames' spacing (vk_fg_show): gaps between flips of made and game frames, measured when the
+    // present calls return (CPU side), and the time a job's present calls took (where vsync blocks)
+    uint64_t flip_at;     // the last flip of a job with a made frame; 0 = none, or a frame went out plain since
+    uint32_t dev[FG_DEV_BUCKETS];
+    uint64_t gaps, gap_sum, off2, shows, block_sum, block_max;
+    int fifo_ok;          // the vsync rule's last answer plus one: 0 none yet, 1 no, 2 yes (logged when it changes)
+    int fifo_said;        // how many times that was logged
 } S;
 // S and the images are touched by vk_fg_record (the present thread) and vk_fg_release (the exit, under vk_present.c's g_pl
 // first: that order everywhere), so each holds this lock for its whole run; vk_fg_show copies what it needs and presents
@@ -309,7 +318,19 @@ static void log_stats(uint64_t now) {
     rt_log("fg: %.1f s: real %.1f fps, shown %.1f fps, made %u; skipped: no history %u, hitch %u, over refresh %u, crop %u; "
            "real cut short %u; late >2 ms %u", s, (double)S.real / s, (double)(S.real + S.made_n) / s, (unsigned)S.made_n,
            (unsigned)S.no_hist, (unsigned)S.hitch, (unsigned)S.over, (unsigned)S.crop, (unsigned)S.cut, (unsigned)S.late);
+    if (wanted() > 2)
+        rt_log("fg: %.1f s: made by FSR %u; by the built-in 2x: FSR not ready %u, no inputs %u, its history restarted %u", s,
+               (unsigned)S.by_fsr, (unsigned)S.no_fsr, (unsigned)S.no_in, (unsigned)S.broke);
+    // the spacing of the shown frames against interval / 2, and the present calls' time per job with a made frame
+    if (S.gaps)
+        rt_log("fg: %.1f s: spacing %llu gaps, mean %.2f ms (target %.2f), off >2 ms %.1f%%, p99 off %.1f ms; "
+               "present calls mean %.2f ms, max %.2f ms", s, (unsigned long long)S.gaps, (double)S.gap_sum / S.gaps / 1e6,
+               (double)(S.interval / 2) / 1e6, 100.0 * (double)S.off2 / S.gaps, (double)fg_pace_dev_pct(S.dev, 99.0) / 1e6,
+               S.shows ? (double)S.block_sum / S.shows / 1e6 : 0.0, (double)S.block_max / 1e6);
     S.t0 = now, S.real = S.made_n = S.no_hist = S.hitch = S.over = S.crop = S.cut = S.late = 0;
+    S.by_fsr = S.no_fsr = S.no_in = S.broke = 0;
+    memset(S.dev, 0, sizeof S.dev);
+    S.gaps = S.gap_sum = S.off2 = S.shows = S.block_sum = S.block_max = 0;
 }
 
 static int record(VkImage src, VkFormat fmt, int w, int h, const int crop[4]) {
@@ -336,18 +357,38 @@ static int record(VkImage src, VkFormat fmt, int w, int h, const int crop[4]) {
     if (cw <= 0 || ch <= 0) return 0;
     // Where no frames are made (one log line each): the HDR picture (PQ code values: not for a blend); TotK, whose
     // back-edge pacing (vk_backend.c present_hold) the paced show replaces; window textures that are not 8-bit UNORM; and
-    // FIFO, where the two acquires and presents of a job would block the present thread and halve the game's rate.
+    // FIFO (vsync, and the relaxed FIFO vk_present.c gives in place of a missing mailbox) on a display under
+    // FG_FIFO_ROOM times the game's rate, where the two acquires and presents of a job would block the present thread and
+    // halve the game's rate (fg_pace_fifo_ok). Above it each present waits for one vblank at most: 2x at 60 fps needs 126 Hz.
     const char *mode = gfx_window_present_mode();
+    uint64_t now = kern_now_ns();
+    int64_t gap = S.last_at ? (int64_t)(now - S.last_at) : 0;
+    int hitch = S.last_at && fg_pace_hitch(gap);
     int skip = 0;
     if (fmt == VK_FORMAT_A2B10G10R10_UNORM_PACK32 && hdr_native_on()) skip = 1, say(SAY_HDR, "fg: native HDR picture: no made frames", 0);
     else if (rt_game_version != 0) skip = 1, say(SAY_GAME, "fg: not Bananza: no made frames", 0);
     else if (fmt != VK_FORMAT_R8G8B8A8_UNORM && fmt != VK_FORMAT_B8G8R8A8_UNORM)
         skip = 1, say(SAY_FMT, "fg: window texture format %d is not 8-bit UNORM: no made frames", (int)fmt);
     else if (!*mode) skip = 1;   // no swapchain yet
-    else if (strcmp(mode, "mailbox") && strcmp(mode, "immediate"))
-        skip = 1, say(SAY_MODE, "fg: present mode fifo: no made frames (needs mailbox or immediate)", 0);
+    else if (!strcmp(mode, "fifo")) {
+        // the game's rate is followed while refused (skip 2), so a game that slows down can qualify
+        int64_t iv = gap && !hitch ? fg_pace_interval(S.interval, gap) : S.interval;
+        double hz = gfx_window_refresh_hz();
+        int ok = fg_pace_fifo_ok(iv, hz);
+        if (ok + 1 != S.fifo_ok && S.fifo_said < 16) {   // each change, bounded in case the rate sits on the line
+            S.fifo_said++;
+            double fps = iv > 0 ? 1e9 / (double)iv : 60.0;
+            rt_log("fg: present mode fifo at %.0f Hz: %s (2x under vsync needs %.0f Hz at the game's %.0f fps)",
+                   hz > 0 ? hz : 60.0, ok ? "made frames on" : "no made frames", FG_FIFO_ROOM * fps, fps);
+        }
+        S.fifo_ok = ok + 1;
+        if (!ok) skip = 2, S.interval = iv, note_paused(now, 1, 0);
+    } else if (strcmp(mode, "mailbox") && strcmp(mode, "immediate")) {
+        skip = 1;
+        if (!(S.said & SAY_MODE)) S.said |= SAY_MODE, rt_log("fg: present mode %s: no made frames", mode);
+    }
     if (skip) {
-        S.have_prev = 0, S.last_at = 0;
+        S.have_prev = 0, S.last_at = skip == 2 ? now : 0;
         return 0;
     }
     if (!S.tried && !init(c)) return 0;
@@ -374,7 +415,9 @@ static int record(VkImage src, VkFormat fmt, int w, int h, const int crop[4]) {
     if (hitch) S.hitch++;
     if (!ensure_images(c, (uint32_t)cw, (uint32_t)ch)) return 0;
     int blend = S.have_prev && !hitch;   // ensure_images cleared have_prev on a new size
-    if (blend && fg_pace_over_refresh(S.interval, gfx_window_refresh_hz())) blend = 0, S.over++;   // the display cannot show 2x
+    int tearing = !strcmp(mode, "immediate");
+    int over = blend && fg_pace_over_refresh(S.interval, gfx_window_refresh_hz(), tearing);
+    if (over) blend = 0, S.over++, note_paused(now, 0, tearing);   // the display has no use for 2x
     if (!blend && !hitch && !S.fresh && !S.have_prev) S.no_hist++;
     S.real++;
 
@@ -447,10 +490,16 @@ void vk_fg_show(int (*pending)(void), uint64_t frame) {
     int64_t interval = S.interval;
     plat_mutex_unlock(&fgl);
     if (!made || !real) return;   // released meanwhile
-    vk_present_image(made, VK_IMAGE_LAYOUT_GENERAL, HIST_FMT, w, h, NULL);
+    uint64_t t0 = kern_now_ns();
+    vk_present_image(made, VK_IMAGE_LAYOUT_GENERAL, fmt, w, h, NULL);
     uint64_t made_at = kern_now_ns();
+    __atomic_add_fetch(&made_total, 1, __ATOMIC_RELAXED);
+    __atomic_store_n(&last_made_ns, made_at, __ATOMIC_RELAXED);
+    if (by > 2) __atomic_store_n(&last_fsr_v, by, __ATOMIC_RELAXED), __atomic_store_n(&last_fsr_ns, made_at, __ATOMIC_RELEASE);
     if (frame) vk_thumbs_frame(frame);   // the thumbnail and the dump name the game's frame, not the made one
-    vk_present_blit(real, VK_IMAGE_LAYOUT_GENERAL, HIST_FMT, w, h, NULL);
+    uint64_t b0 = kern_now_ns();
+    vk_present_blit(real, VK_IMAGE_LAYOUT_GENERAL, fmt, w, h, NULL);
+    uint64_t b1 = kern_now_ns();
     // the game's frame goes out half an interval after the made one, or at once when a newer job waits: the present
     // thread must not hold it back (vk_backend.c present_hold)
     uint64_t due = (uint64_t)fg_pace_due((int64_t)made_at, interval), now;
@@ -463,16 +512,37 @@ void vk_fg_show(int (*pending)(void), uint64_t frame) {
         uint64_t step = due - now;
         plat_wait_ns(step > 1000000 ? 1000000 : step);
     }
+    uint64_t f0 = kern_now_ns();
     vk_present_flip();
+    uint64_t real_at = kern_now_ns();
     plat_mutex_lock(&fgl);
     S.cut += cut;
     S.late += now > due + 2000000;
+    // the spacing: the previous job's real flip to this made one (unless a plain frame or a hitch came between), then
+    // this made flip to its real one, each against interval / 2. Both stamps are taken when the present call returns.
+    uint64_t gaps[2] = {S.flip_at && !fg_pace_hitch((int64_t)(made_at - S.flip_at)) ? made_at - S.flip_at : 0,
+                        real_at - made_at};
+    for (int i = 0; i < 2; i++) {
+        if (!gaps[i]) continue;
+        int64_t off = (int64_t)gaps[i] - interval / 2;
+        S.dev[fg_pace_dev_bucket((int64_t)gaps[i], interval)]++;
+        S.gaps++;
+        S.gap_sum += gaps[i];
+        S.off2 += off > 2000000 || off < -2000000;
+    }
+    S.flip_at = real_at;
+    uint64_t block = (made_at - t0) + (b1 - b0) + (real_at - f0);
+    S.shows++;
+    S.block_sum += block;
+    if (block > S.block_max) S.block_max = block;
     plat_mutex_unlock(&fgl);
 }
 
 void vk_fg_release(void) {
     VkCtx *c = vk_ctx();
     plat_mutex_lock(&fgl);
+    __atomic_store_n(&last_made_ns, 0, __ATOMIC_RELAXED);
+    if (c) vk_ffx_release(c);
     if (c && S.tried) {
         free_all(c);
         memset(&S, 0, sizeof S);

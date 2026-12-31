@@ -54,7 +54,7 @@ int res_sizes(unsigned out[2], unsigned scene[2]);
 double frame_step_limit_hz(void);
 int vk_fgauto_shown(void);   // vk_fgauto.h: pictures shown for the last game frame
 int frame_step_realtime(void);
-int rt_patch_set(const char *name);
+int raiders_tick_active(void);
 int raiders_scene_full(void);   // host.h
 int raiders_3d_live(void);
 int vk_dlss_available(void);
@@ -206,8 +206,7 @@ static float g_font_scale;        // the scale of the uploaded font atlas; 0 whe
 static const char *g_font_lang;   // the menu language (menu_lang) that atlas has the glyphs of
 static float g_style_scale;       // the scale the style was last sized for
 static ImGuiStyle g_base_style;   // the menu's style at 1080 lines
-// Splatoon Raiders is built without patch sets (tools/build_game.py), so the rows whose settings act through Bananza's
-// patches (ultrawide, HUD position, field of view, mouse camera, game timing) would do nothing there and are hidden.
+// Raiders uses its own timing and display patches.
 static bool raiders(void) { return !strcmp(rt_game_target, "raiders"); }
 
 static int g_theme = -1;          // 2 Raiders, 1 DK, 0 classic, -1 none yet
@@ -351,7 +350,7 @@ static int vk_up(const MenuTarget *t) {
     ii.Queue = t->queue;
     ii.DescriptorPoolSize = 16;
     ii.MinImageCount = 2;
-    ii.ImageCount = 10;   // vertex buffers rotate per recorded frame: more than vk_present.c's 8 frames in flight
+    ii.ImageCount = 4;   // vertex buffers rotate per recorded frame: more than vk_present.c's 2 frames in flight
     ii.MSAASamples = VK_SAMPLE_COUNT_1_BIT;
     ii.UseDynamicRendering = true;
     g_vk_fmt = t->format;
@@ -749,9 +748,23 @@ static void row_fps_limit() {
         snprintf(display, sizeof display, menu_text(UI_MENU_FPS_DISPLAY_HZ), hz);
         names[N - 2] = display;
     }
-    if (!rt_game_version && !frame_step_realtime()) opt_disable_next(UI_MENU_FPS_NEEDS_REALTIME);   // Bananza follows the game's own timing
+    if (raiders()) {
+        // The row stays in a build whose game version has no speed correction (recomp/raiders_timing.py knows the
+        // update 65536 only) and says why it does nothing: there every frame is one game step.
+        if (rt_patch_set("raiderstick") < 0) opt_disable_next(UI_MENU_RAIDERS_LIMIT_VERSION);
+        else if (!raiders_tick_active()) opt_disable_next(UI_MENU_RAIDERS_LIMIT_DISABLED);
+    } else if (!rt_game_version && !frame_step_realtime()) opt_disable_next(UI_MENU_FPS_NEEDS_REALTIME);
     const char *set = cfg_get("TOTK_FPS_LIMIT"), *old = cfg_get("TOTK_FPS60");
     int cur = (!set || !*set) && old && !strcmp(old, "0") ? 0 : -1;
+    if (raiders()) {
+        const char *choices[] = {names[0], names[1], names[2], names[3], names[4], names[5], names[6],
+                                 "165 FPS", "180 FPS", "240 FPS", "360 FPS", names[N - 2], names[N - 1]};
+        static const char *const caps[] = {"30", "40", "45", "60", "90", "120", "144", "165", "180", "240",
+                                           "360", "display", "unlimited"};
+        opt_choice_list("TOTK_FPS_LIMIT", UI_MENU_FPS_LIMIT, caps, choices, IM_ARRAYSIZE(caps),
+                        UI_MENU_RAIDERS_LIMIT_DESC, cur);
+        return;
+    }
     opt_choice_list("TOTK_FPS_LIMIT", UI_MENU_FPS_LIMIT, vals, names, N,
                     rt_game_version ? UI_MENU_FPS_LIMIT_DESC : UI_MENU_DKB_FPS_LIMIT_DESC, cur);
 }
@@ -837,6 +850,7 @@ static void row_window_mode(void) {
 static void tab_screen(float scale) {
     opt_begin("##screen", scale);
     row_window_mode();
+    if (raiders()) row_fps_limit();
     row_output_res();
     if (!rt_game_version && !raiders()) rows_dkb_wide();
     else row_window_size();
@@ -903,13 +917,6 @@ static void tab_game(float scale) {
                    rt_game_version ? UI_MENU_REALTIME_DESC : UI_MENU_DKB_REALTIME_DESC);
         opt_toggle("TOTK_CLOTH_REALTIME", UI_MENU_CLOTH_REALTIME, UI_MENU_CLOTH_REALTIME_DESC);
         opt_toggle("TOTK_HIGHFPS_FIX", UI_MENU_HIGHFPS_FIX, UI_MENU_HIGHFPS_FIX_DESC);
-    }
-    if (raiders() && rt_patch_set("raiderstick") >= 0) {   // raiders_tick.c; once and 2..4 are test modes for the file
-        static const char *const vals[] = {"off", "auto"};
-        const char *names[] = {menu_text(UI_MENU_OFF), menu_text(UI_MENU_ON)};
-        const char *v = cfg_value("TOTK_RAIDERS_TICK");
-        int cur = !strcmp(v, "1") ? 1 : !strcmp(v, "0") || !strcasecmp(v, "false") || !strcasecmp(v, "no") ? 0 : -1;
-        opt_choice_list("TOTK_RAIDERS_TICK", UI_MENU_RAIDERS_TICK, vals, names, 2, UI_MENU_RAIDERS_TICK_DESC, cur);
     }
     row_game_lang();
     static const UiTextId mode[] = {UI_MENU_MODE_DOCKED, UI_MENU_MODE_HANDHELD};
@@ -1110,6 +1117,21 @@ static void tab_advanced(float scale) {
     static ActionNote copy_note, log_note;
     opt_begin("##advanced", scale);
     opt_text(UI_MENU_ADV_WARNING, true);
+
+#ifdef _WIN32
+    if (raiders()) rows_vendor();
+#endif
+    if (raiders() && rt_patch_set("raiderstick") >= 0) {
+        opt_group(UI_MENU_GROUP_TESTING);
+        static const char *const modes[] = {"0", "auto", "once", "2", "3", "4"};
+        const char *labels[] = {menu_text(UI_MENU_OFF), menu_text(UI_MENU_AUTO), menu_text(UI_MENU_TICK_ONCE),
+                                menu_text(UI_MENU_TICK_TWO), menu_text(UI_MENU_TICK_THREE), menu_text(UI_MENU_TICK_FOUR)};
+        const char *mode = cfg_value("TOTK_RAIDERS_TICK");
+        int cur = !strcmp(mode, "1") ? 1 : (!strcasecmp(mode, "off") || !strcasecmp(mode, "false") ||
+                                           !strcasecmp(mode, "no")) ? 0 : -1;
+        opt_choice_list("TOTK_RAIDERS_TICK", UI_MENU_TICK, modes, labels, IM_ARRAYSIZE(modes), UI_MENU_TICK_DESC, cur);
+        opt_slider("TOTK_RAIDERS_TICK_SLOW", UI_MENU_TICK_SLOW, 0, 100, UI_MENU_TICK_SLOW_DESC, 1, "%.0f ms");
+    }
 
     opt_group(UI_MENU_GROUP_SCHED);
     static const UiTextId preempt[] = {UI_MENU_PREEMPT_OFF, UI_MENU_PREEMPT_ON, UI_MENU_PREEMPT_INHERIT};   // 0|1|2
@@ -1395,15 +1417,12 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
 static int g_save_pending;   // a changed setting still waits for its write to totk.ini (opt_save_tick)
 
 // ---- the performance overlay (TOTK_PERF_OVERLAY), in the top right corner. "fps": the frame rate over the presents of
-// the last half second. "full": a panel of perfmon.c's numbers, in the style of SavageWindRecomp's perf_overlay_draw
+// the last second. "full": a panel of perfmon.c's numbers, in the style of SavageWindRecomp's perf_overlay_draw
 // (menu.mm): the machine's load and temperatures, the frame rate and frame times with a graph, the render thread's waits.
 // Off, it costs a cfg_version load per present.
 static unsigned g_perf_ver = ~0u;
 static int g_perf_mode;                  // 0 off, 1 fps, 2 full
 static std::atomic<int> g_perf_save;     // F10 changed the mode: totk.ini is written on the present thread
-static uint64_t g_perf_last_ns, g_perf_win_ns, g_perf_max_ns;
-static int g_perf_frames;
-static char g_perf_text[96];
 
 static int perf_mode_of(const char *s) { return !strcmp(s, "full") ? 2 : !strcmp(s, "fps") ? 1 : 0; }
 
@@ -1439,12 +1458,11 @@ static void perf_gpu_once(const MenuTarget *t) {
                     (float)(vram >> 20));
 }
 
-static void perf_tick(uint64_t now, const MenuTarget *t) {
+static void perf_tick(const MenuTarget *t) {
     if (cfg_version() != g_perf_ver) {
         g_perf_ver = cfg_version();
         int m = perf_mode_of(cfg_value("TOTK_PERF_OVERLAY"));
         if (m != g_perf_mode) {
-            g_perf_last_ns = 0, g_perf_text[0] = 0;
             if (m == 2) perf_gpu_once(t);
             perfmon_mode(m);
         }
@@ -1548,10 +1566,8 @@ static void perf_picture(const MenuTarget *t, const ImVec4 &c) {
     ImGui::EndTable();
 }
 
-static void perf_full_draw(const MenuTarget *t, float scale) {
+static void perf_full_draw(const MenuTarget *t, float scale, const PerfStats &s) {
     float w = (float)t->width;
-    PerfStats s;
-    perfmon_snapshot(&s);
     ImGui::SetNextWindowPos(ImVec2(w - 12 * scale, 12 * scale), ImGuiCond_Always, ImVec2(1, 0));
     ImGui::SetNextWindowBgAlpha(0.6f);
     ImGui::Begin("##perf", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
@@ -1629,12 +1645,18 @@ static void perf_full_draw(const MenuTarget *t, float scale) {
 }
 
 static void perf_draw(const MenuTarget *t, float scale) {
-    if (g_perf_mode == 2) return perf_full_draw(t, scale);
+    if (!g_perf_mode) return;
+    PerfStats s;
+    perfmon_snapshot(&s);
+    if (g_perf_mode == 2) return perf_full_draw(t, scale, s);
+    if (s.fps <= 0) return;
+    char text[96];
+    if (s.fg_on) snprintf(text, sizeof text, menu_text(UI_PERF_LINE_FPS_SHOWN), s.fps, s.shown_fps);
+    else snprintf(text, sizeof text, menu_text(UI_PERF_LINE_FPS), s.fps);
     float w = (float)t->width;
-    if (!g_perf_mode || !g_perf_text[0]) return;
     // with the menu open: under its window, over the dimming layout_menu drew before
     ImDrawList *dl = g_open.load(std::memory_order_relaxed) ? ImGui::GetBackgroundDrawList() : ImGui::GetForegroundDrawList();
-    ImVec2 sz = ImGui::CalcTextSize(g_perf_text);
+    ImVec2 sz = ImGui::CalcTextSize(text);
     float pad = 6 * scale;
     ImVec2 p(w - 12 * scale - sz.x - pad * 2, 12 * scale);   // the top right corner: the game's HUD leaves it empty
     dl->AddRectFilled(p, ImVec2(p.x + sz.x + pad * 2, p.y + sz.y + pad * 2), IM_COL32(0, 0, 0, 150), 4 * scale);

@@ -49,11 +49,9 @@ void rt_patches_init(void) {
         // a set with a row in the settings table takes its default from there; the generated default serves the rest
         rt_patch_on[i] = (uint8_t)(cfg_meta(sets[i].env) ? cfg_bool(sets[i].env) : e && *e ? strcmp(e, "0") != 0 : sets[i].on);
         // This switch also accepts non-boolean modes (auto, once and forced step counts).
-        // Its default is the settings table's "off", which cfg_bool would read as on.
-        if (!strcmp(sets[i].name, "raiderstick")) {
-            const char *v = cfg_value(sets[i].env);
-            if (!*v || !strcasecmp(v, "off") || !strcasecmp(v, "false") || !strcasecmp(v, "no")) rt_patch_on[i] = 0;
-        }
+        if (!strcmp(sets[i].name, "raiderstick") && e &&
+            (!strcasecmp(e, "off") || !strcasecmp(e, "false") || !strcasecmp(e, "no")))
+            rt_patch_on[i] = 0;
         n += (size_t)snprintf(list + n, sizeof list - n, "%s%s %s", i ? ", " : "", sets[i].name,
                               rt_patch_on[i] ? "on" : "off");
         if (n >= sizeof list) n = sizeof list - 1;

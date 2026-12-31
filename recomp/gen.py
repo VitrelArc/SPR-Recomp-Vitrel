@@ -648,7 +648,7 @@ def main():
     patch_options = ap.add_mutually_exclusive_group()
     patch_options.add_argument('--patches', type=Path, help='code patch table (recomp/patches.py)')
     patch_options.add_argument('--raiders-mouse', action='store_true',
-                               help='add the Raiders hooks whose routines match: direct mouse input and the fixed tick')
+                               help='enable direct mouse input if the Raiders camera routines match')
     ap.add_argument('--reg-locals', type=int, default=regs.LOCALS,
                     help=f'guest registers per function kept in C locals (recomp/regs.py; default {regs.LOCALS}, 0: none)')
     ap.add_argument('--no-callee-saved-trust', action='store_true',

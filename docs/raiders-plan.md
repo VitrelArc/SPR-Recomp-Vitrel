@@ -214,15 +214,13 @@ Each one cost a session; they are listed so the next one does not repeat the sea
   takes any input size. The menu lists `ultra` at 2160p only.
   `raiders_res = 900p | 720p` shrinks the whole docked output instead, HUD included: `resolution.c`
   `raiders_low_res_init` writes the size over class 2's table entry (index 4) at boot. Handheld and ultrawide ignore it.
-- **Game speed below 60 fps (experimental fixed tick, off by default).** *Game speed below 60 FPS* in the F1
-  menu's Game tab, `raiders_tick = auto`, after a restart. Ported from VitrelArc's fork, where it is on by default. The
-  frame object (x19 at `main+0x31b90a8`)
+- **Game speed below 60 fps (fixed tick, `auto` by default on Raiders).** The frame object (x19 at `main+0x31b90a8`)
   holds a target rate at `+0x2b0`, fixed at 60 (`+0x2b8`), from which the game takes its step, 60 / rate (float at
   `main+0x4d24ef0`). Writing the real frame rate there keeps walking and animations at the clock's speed but breaks the
   physics: at 30 the held jump rises about twice as high, its gravity being per frame, and shots fly too far. A fix has
   to run the game's logic at 60 steps a second, not lengthen the step. `raiders_tick` (`TOTK_RAIDERS_TICK`) does that:
   `recomp/raiders_timing.py` (set `raiderstick`) points the calc call of sead's procFrame (vt[0xf0] of the framework)
-  at a host function (patch page `+0x340..+0x39f`), and `runtime/raiders_tick.c` runs the game's own calc there. `auto`
+  at a host function (patch page `+0x340..+0x38f`), and `runtime/raiders_tick.c` runs the game's own calc there. `auto`
   runs as many calcs as keep 60 a second (at most 4 per shown frame; isolated or paired loading stalls of 50 ms or more
   resume with 1 step while sustained low frame rates catch up from the third slow frame, and gaps over 0.25 s drop debt);
   `2` to `4` force that many every frame; `once` runs one through the hook (the baseline for comparisons); `0`, `off`,
@@ -236,16 +234,14 @@ Each one cost a session; they are listed so the next one does not repeat the sea
   that changes them leaves the hook off (a line in the gen log). Known issues: the extra calcs of a frame read the same
   input sample; forced `2` steps a frame skips the early present wait due to the boot hang (cause open); slight
   loading-screen flicker can still occur occasionally (severely reduced by the stall guard and early present sync, with
-  no loading-icon flicker seen in a 35.5-minute play test); audio crackling has been reported in long uncapped sessions.
-  A step whose commands are dropped takes no GPU counter query (`query_free`): one it lost held up the game's ring of
-  three for good and froze the check of the ink under the player.
+  no loading-icon flicker seen in a 35.5-minute play test); audio crackling has been reported in long uncapped sessions;
+  squid-form ground ink checks (moving slowly on inked ground or staying fast off inked ground) and severe performance
+  degradation past floor 2 in raid stages are under investigation.
 - **Frame rate above 60 with the fixed tick (experimental).** With `raiders_tick` on, the present pacer follows
-  `fps_limit` (`TOTK_FPS_LIMIT`: 30 to 360, `display` or `unlimited`, live; 60 by default, and without a menu row here,
-  so rates above 60 are reached from the settings file only: the added frames show no new motion, see below) instead of the game's 60 Hz interval
+  `fps_limit` (`TOTK_FPS_LIMIT`: 30 to 360, `display` or `unlimited`, live) instead of the game's 60 Hz interval
   (`nvn_api_obj.c` `present_period` asks `raiders_tick_period`). `auto` keeps 60 calcs a second at any limit: above 60
   some frames are draw-only, running the calc with only the game sequencer delegate skipped, so render setup, jobs and
-  finalization redraw the current state (pixel for pixel the frame before, checked with the camera turning in the camp:
-  the camera moves in the skipped step too, so motion looks like 60 fps at any rate); the draw hand-off then skips the post-draw game callback (one more load site,
+  finalization redraw the current state; the draw hand-off then skips the post-draw game callback (one more load site,
   `0x34e9004` on 65536, fingerprinted with the other render routines), which shares a job graph and a state word with
   the sequencer. `once` with `unlimited` runs one calc per frame at any rate: a benchmark, the game runs fast. A
   draw-only frame that meets a command list the game is still re-recording goes without that list instead of failing
@@ -256,7 +252,8 @@ Each one cost a session; they are listed so the next one does not repeat the sea
   and the performance overlay's frame-limit query all follow the Raiders tick. Known issues: loading-screen icons have
   been reported to flash as solid squares above 60 fps in earlier builds (not seen in the latest 35.5-minute uncapped
   session, still unconfirmed fully resolved); slight loading-screen flicker can still occur occasionally; audio
-  crackling has been reported uncapped; above about 190 fps the render thread's replay (NVN to Vulkan) is the limit.
+  crackling has been reported uncapped; squid-form ground ink checks and raid-stage floor 3+ slowdowns are under
+  investigation; above about 190 fps the render thread's replay (NVN to Vulkan) is the limit.
 - **Mods** (`mods` next to `romfs-index.bin`, or `TOTK_MODS`; 0 turns them off): `romfs.c` `mods_load` adds each
   `mods/<mod>/romfs` to the RomFS overlays without a manifest; of two mods' files, the later folder name wins.
 

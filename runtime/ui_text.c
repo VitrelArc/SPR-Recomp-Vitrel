@@ -77,6 +77,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_PERF_OFF] = "Off", [UI_MENU_PERF_FPS] = "FPS", [UI_MENU_PERF_FULL] = "Full",
     // printf format of the overlay line in FPS mode: the frame rate
     [UI_PERF_LINE_FPS] = "%.0f fps",
+    [UI_PERF_LINE_FPS_SHOWN] = "%.0f fps · %.0f shown",
     [UI_MENU_GRAPHICS] = "Picture",
     [UI_MENU_OUTPUT_RES] = "Render resolution",
     [UI_MENU_ULTRAWIDE] = "Ultrawide",
@@ -118,11 +119,6 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                                   "renders 2560 x 1080 to 3840 x 1620 (21:9) or 3072 x 864 to 3840 x 1080 (32:9) and "
                                   "the window or screen scales it; larger sizes cost more GPU time. The HUD keeps its "
                                   "proportions in a centred 16:9 area. Replaces Resolution while on. Restart to apply.",
-    [UI_MENU_RAIDERS_TICK] = "Game speed below 60 FPS (experimental)",
-    [UI_MENU_RAIDERS_TICK_DESC] = "On: when the frame rate drops below 60, the game runs several logic steps per frame, "
-                                 "so it keeps its normal speed instead of slowing down. It costs more CPU time, and "
-                                 "sound crackle or flicker on loading screens can occur. Off: the original timing. "
-                                 "Restart to apply.",
     [UI_MENU_UPSCALER] = "Scaling to the window",
     [UI_MENU_UPSCALER_DESC] = "How the picture is scaled when the window is larger than the game resolution. FSR keeps "
                               "edges and detail sharper than bilinear.",
@@ -343,6 +339,48 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_THEME_DESC] = "Look of this menu: Donkey Kong (bark and banana yellow) or the classic dark green and gold.",
 
     [UI_MENU_ADV_WARNING] = "These settings are for testing and troubleshooting. Change them only when you know why.",
+    [UI_MENU_RAIDERS_LIMIT_DESC] = "The most frames per second the game draws. The game still runs at its normal speed: "
+                                   "below 60 FPS it takes extra steps, above 60 some frames only redraw. Changes apply "
+                                   "immediately.",
+    [UI_MENU_RAIDERS_LIMIT_DISABLED] = "Needs Game speed correction (Advanced, Testing) not set to Off (restart)",
+    [UI_MENU_RAIDERS_LIMIT_VERSION] = "Needs game update 1.1.0 (65536), this is another version",
+    [UI_MENU_FRAME_GEN] = "Frame generation",
+    [UI_MENU_FRAME_GEN_DESC] = "Experimental. Shows a made-up frame between each two of the game's, doubling the shown "
+                               "frame rate. It adds a little input lag and can smear fast motion. FSR 3 and "
+                               "FSR 4 also use the scene's depth and motion; they need AMD's files in the folder \"fsr\" next to the game, and FSR 4 "
+                               "a Radeon RX 9000. Without them 2x is used. Changes apply immediately.",
+    [UI_MENU_FRAME_GEN_2X] = "2x",
+    [UI_MENU_FRAME_GEN_FSR3] = "FSR 3",
+    [UI_MENU_FRAME_GEN_FSR4] = "FSR 4",
+    [UI_MENU_OBJECT_MOTION] = "Object motion",
+    [UI_MENU_OBJECT_MOTION_DESC] = "Tells FSR frame generation how characters, weapons and other objects move, not only the "
+                                   "camera. Makes the made-up frames more accurate, but may increase frame times a "
+                                   "little. Turns on by itself with FSR 3 or FSR 4, unless you turn it off here. Changes "
+                                   "apply immediately.",
+    [UI_MENU_OBJECT_MOTION_DISABLED] = "Needs Frame generation set to FSR 3 or FSR 4",
+    [UI_MENU_OBJECT_MOTION_HELD] = "The 3D upscaler needs it",
+    [UI_MENU_GROUP_TESTING] = "Testing",
+    [UI_MENU_TICK] = "Game speed correction",
+    [UI_MENU_TICK_DESC] = "Automatic keeps the game at normal speed at any frame rate. The other modes are tests: Off is "
+                          "the original timing (slower below 60 FPS), One step a frame is the baseline, and 2 to 4 "
+                          "steps a frame make the game run that many times faster.",
+    [UI_MENU_TICK_ONCE] = "One step a frame", [UI_MENU_TICK_TWO] = "2 steps a frame",
+    [UI_MENU_TICK_THREE] = "3 steps a frame", [UI_MENU_TICK_FOUR] = "4 steps a frame",
+    [UI_MENU_LOGIC_OVERLAP] = "Overlap game and graphics",
+    [UI_MENU_LOGIC_OVERLAP_DESC] = "For handhelds such as the Steam Deck: below 60 fps the game goes on while the graphics chip still "
+                                   "draws, which raises the frame rate. On a PC with its own graphics card it gains nothing. "
+                                   "On by default on the Steam Deck.",
+    [UI_MENU_VK_RECORDER] = "Graphics commands on their own thread",
+    [UI_MENU_VK_RECORDER_DESC] = "For handhelds such as the Steam Deck: a second thread makes the graphics driver calls, which "
+                                 "raises the frame rate when the processor is the limit. On a PC with an AMD card some "
+                                 "drivers crashed with it. On by default on the Steam Deck.",
+    [UI_MENU_CLOCK_HOLD] = "Keep the processor clock high",
+    [UI_MENU_CLOCK_HOLD_DESC] = "For handhelds such as the Steam Deck: a few more frames per second in calm places, where the "
+                                "processor would lower its clock to save power. Uses clearly more battery and makes the "
+                                "device warmer. No gain in busy fights.",
+    [UI_MENU_TICK_SLOW] = "Test delay each frame",
+    [UI_MENU_TICK_SLOW_DESC] = "Test only: waits this long before every frame's game steps, to imitate a slow PC (17 ms "
+                               "gives about 30 FPS). 0 turns it off.",
     [UI_MENU_GROUP_SCHED] = "Scheduling", [UI_MENU_GROUP_SHADERS] = "Shaders and pipelines",
     [UI_MENU_GROUP_TEXMEM] = "Textures and memory", [UI_MENU_GROUP_FIXES] = "Render fixes",
     [UI_MENU_GROUP_VULKAN] = "Vulkan", [UI_MENU_GROUP_DIAG] = "Diagnostics",
@@ -680,6 +718,7 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
                                   "режимы.",
     [UI_MENU_PERF_OFF] = "Выкл.", [UI_MENU_PERF_FPS] = "FPS", [UI_MENU_PERF_FULL] = "Полный",
     [UI_PERF_LINE_FPS] = "%.0f к/с",
+    [UI_PERF_LINE_FPS_SHOWN] = "%.0f к/с · %.0f на экране",
     [UI_MENU_GRAPHICS] = "Изображение",
     [UI_MENU_OUTPUT_RES] = "Разрешение рендеринга",
     [UI_MENU_ULTRAWIDE] = "Ультраширокий экран",
@@ -722,11 +761,6 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
                                   "экран масштабирует картинку; большие размеры дольше рисуются. Интерфейс сохраняет "
                                   "пропорции в центральной области 16:9. Пока включено, заменяет «Разрешение». "
                                   "Применяется после перезапуска.",
-    [UI_MENU_RAIDERS_TICK] = "Скорость игры ниже 60 FPS (эксперимент)",
-    [UI_MENU_RAIDERS_TICK_DESC] = "Вкл.: если частота кадров падает ниже 60, игра делает несколько шагов логики за кадр и "
-                                 "сохраняет обычную скорость, а не замедляется. Нагружает процессор сильнее; возможны "
-                                 "треск звука и мерцание на экранах загрузки. Выкл.: исходный ход игры. "
-                                 "Применится после перезапуска.",
     [UI_MENU_UPSCALER] = "Масштабирование под окно",
     [UI_MENU_UPSCALER_DESC] = "Как картинка растягивается, когда окно больше разрешения игры. FSR сохраняет края и "
                               "детали чётче билинейного.",
@@ -950,6 +984,49 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_THEME_DESC] = "Вид этого меню: Donkey Kong (кора и банановый жёлтый) или классический тёмно-зелёный с золотом.",
 
     [UI_MENU_ADV_WARNING] = "Эти настройки нужны для тестов и поиска неполадок. Меняйте их, только если знаете зачем.",
+    [UI_MENU_RAIDERS_LIMIT_DESC] = "Наибольшее число кадров в секунду. Игра идёт с обычной скоростью: ниже 60 FPS она "
+                                   "делает дополнительные шаги, выше 60 часть кадров только перерисовывается. Изменения "
+                                   "применяются сразу.",
+    [UI_MENU_RAIDERS_LIMIT_DISABLED] = "Нужна «Коррекция скорости игры» (Дополнительно, Тесты), отличная от «Выкл.» "
+                                       "(перезапуск)",
+    [UI_MENU_RAIDERS_LIMIT_VERSION] = "Нужно обновление игры 1.1.0 (65536): эта сборка сделана из другой версии игры",
+    [UI_MENU_FRAME_GEN] = "Генерация кадров",
+    [UI_MENU_FRAME_GEN_DESC] = "Экспериментально. Показывает созданный кадр между каждыми двумя кадрами игры, удваивая "
+                               "видимую частоту кадров. Немного увеличивает задержку ввода и может размывать быстрое "
+                               "движение. FSR 3 и FSR 4 учитывают глубину и движение сцены; им нужны файлы AMD в папке «fsr» рядом с игрой, "
+                               "а для FSR 4 — Radeon RX 9000. Без них используется 2x. Изменения применяются сразу.",
+    [UI_MENU_FRAME_GEN_2X] = "2x",
+    [UI_MENU_FRAME_GEN_FSR3] = "FSR 3",
+    [UI_MENU_FRAME_GEN_FSR4] = "FSR 4",
+    [UI_MENU_OBJECT_MOTION] = "Движение объектов",
+    [UI_MENU_OBJECT_MOTION_DESC] = "Сообщает генерации кадров FSR, как движутся персонажи, оружие и другие объекты, а не "
+                                   "только камера. Созданные кадры становятся точнее, но время кадра может немного "
+                                   "вырасти. Включается само вместе с FSR 3 или FSR 4, если не выключить здесь. Изменения "
+                                   "применяются сразу.",
+    [UI_MENU_OBJECT_MOTION_DISABLED] = "Нужна «Генерация кадров» со значением FSR 3 или FSR 4",
+    [UI_MENU_OBJECT_MOTION_HELD] = "Нужно апскейлеру 3D",
+    [UI_MENU_GROUP_TESTING] = "Тесты",
+    [UI_MENU_TICK] = "Коррекция скорости игры",
+    [UI_MENU_TICK_DESC] = "«Автоматически» сохраняет обычную скорость игры при любой частоте кадров. Остальные режимы — "
+                          "тесты: «Выкл.» — исходный тайминг (ниже 60 FPS игра замедляется), «Один шаг за кадр» — "
+                          "базовый режим, а 2–4 шага за кадр ускоряют игру во столько же раз.",
+    [UI_MENU_TICK_ONCE] = "Один шаг за кадр", [UI_MENU_TICK_TWO] = "2 шага за кадр",
+    [UI_MENU_TICK_THREE] = "3 шага за кадр", [UI_MENU_TICK_FOUR] = "4 шага за кадр",
+    [UI_MENU_LOGIC_OVERLAP] = "Игра и графика одновременно",
+    [UI_MENU_LOGIC_OVERLAP_DESC] = "Для портативных устройств вроде Steam Deck: ниже 60 кадров/с игра продолжает работу, пока "
+                                   "графический чип ещё рисует, и частота кадров растёт. На ПК с отдельной видеокартой "
+                                   "пользы нет. На Steam Deck включено по умолчанию.",
+    [UI_MENU_VK_RECORDER] = "Графические команды в отдельном потоке",
+    [UI_MENU_VK_RECORDER_DESC] = "Для портативных устройств вроде Steam Deck: вызовы графического драйвера делает второй поток, "
+                                 "и частота кадров растёт, когда её ограничивает процессор. На ПК с картой AMD некоторые "
+                                 "драйверы с этим вылетали. На Steam Deck включено по умолчанию.",
+    [UI_MENU_CLOCK_HOLD] = "Держать высокую частоту процессора",
+    [UI_MENU_CLOCK_HOLD_DESC] = "Для портативных устройств вроде Steam Deck: на несколько кадров/с больше в спокойных местах, где "
+                                "процессор снижал бы частоту ради экономии. Заметно сильнее расходует батарею и греет "
+                                "устройство. В напряжённых боях пользы нет.",
+    [UI_MENU_TICK_SLOW] = "Тестовая задержка кадра",
+    [UI_MENU_TICK_SLOW_DESC] = "Только для тестов: ждёт столько перед шагами игры в каждом кадре, изображая медленный "
+                               "ПК (17 мс дают около 30 FPS). 0 выключает.",
     [UI_MENU_GROUP_SCHED] = "Планирование", [UI_MENU_GROUP_SHADERS] = "Шейдеры и конвейеры",
     [UI_MENU_GROUP_TEXMEM] = "Текстуры и память", [UI_MENU_GROUP_FIXES] = "Исправления графики",
     [UI_MENU_GROUP_VULKAN] = "Vulkan", [UI_MENU_GROUP_DIAG] = "Диагностика",
@@ -1289,6 +1366,7 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
                                   "메모리 부하, 온도, 렌더 스레드 대기 시간을 추가로 표시합니다. F10으로 모드를 순환합니다.",
     [UI_MENU_PERF_OFF] = "끄기", [UI_MENU_PERF_FPS] = "FPS", [UI_MENU_PERF_FULL] = "전체",
     [UI_PERF_LINE_FPS] = "%.0f fps",
+    [UI_PERF_LINE_FPS_SHOWN] = "%.0f fps · 화면 %.0f fps",
     [UI_MENU_GRAPHICS] = "화질",
     [UI_MENU_OUTPUT_RES] = "렌더링 해상도",
     [UI_MENU_ULTRAWIDE] = "울트라와이드",
@@ -1327,10 +1405,6 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_RAIDERS_WIDE_DESC] = "21:9 또는 32:9 화면에 맞게 화면과 카메라 시야를 넓힙니다. 게임은 2560 x 1080~3840 x 1620(21:9) 또는 3072 x "
                                   "864~3840 x 1080(32:9)로 렌더링하고 창이나 화면이 이를 확대/축소합니다. 큰 크기일수록 GPU 부담이 커집니다. HUD는 가운데 "
                                   "16:9 영역에서 비율을 유지합니다. 켜져 있는 동안 해상도 설정을 대신합니다. 재시작해야 적용됩니다.",
-    [UI_MENU_RAIDERS_TICK] = "60 FPS 미만에서 게임 속도 유지 (실험적)",
-    [UI_MENU_RAIDERS_TICK_DESC] = "켜기: 프레임 레이트가 60 아래로 떨어지면 한 프레임에 게임 로직을 여러 번 실행해 느려지지 않고 "
-                                 "원래 속도를 유지합니다. CPU를 더 사용하며 소리가 튀거나 로딩 화면이 깜박일 수 있습니다. "
-                                 "끄기: 원래 방식. 다시 시작하면 적용됩니다.",
     [UI_MENU_UPSCALER] = "창 크기에 맞춘 확대",
     [UI_MENU_UPSCALER_DESC] = "창이 게임 해상도보다 클 때 화면을 확대하는 방식입니다. FSR은 바이리니어보다 가장자리와 "
                               "디테일을 더 선명하게 유지합니다.",
@@ -1540,6 +1614,47 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_THEME_DESC] = "이 메뉴의 모양입니다: Donkey Kong(나무껍질과 바나나 노랑) 또는 클래식 짙은 초록과 금색.",
 
     [UI_MENU_ADV_WARNING] = "이 설정은 테스트와 문제 해결용입니다. 이유를 알 때만 변경하세요.",
+    [UI_MENU_RAIDERS_LIMIT_DESC] = "게임이 초당 그리는 최대 프레임 수입니다. 게임은 계속 정상 속도로 진행됩니다. 60 FPS "
+                                   "미만에서는 추가 단계를 실행하고, 60 초과에서는 일부 프레임을 다시 그리기만 합니다. "
+                                   "변경 사항은 즉시 적용됩니다.",
+    [UI_MENU_RAIDERS_LIMIT_DISABLED] = "게임 속도 보정(고급, 테스트)이 끄기가 아니어야 합니다(재시작)",
+    [UI_MENU_RAIDERS_LIMIT_VERSION] = "게임 업데이트 1.1.0(65536)이 필요합니다. 이 빌드는 다른 게임 버전으로 만들어졌습니다",
+    [UI_MENU_FRAME_GEN] = "프레임 생성",
+    [UI_MENU_FRAME_GEN_DESC] = "실험적 기능입니다. 게임의 두 프레임 사이마다 생성한 프레임을 표시해 보이는 프레임 레이트를 "
+                               "두 배로 늘립니다. 입력 지연이 약간 늘고 빠른 움직임이 번질 수 있습니다. FSR 3과 FSR 4는 "
+                               "장면의 깊이와 움직임도 사용하며, 게임 옆 \"fsr\" 폴더에 AMD 파일이 필요하고, FSR 4는 Radeon RX 9000도 "
+                               "필요합니다. 없으면 2x를 사용합니다. 변경 사항은 즉시 적용됩니다.",
+    [UI_MENU_FRAME_GEN_2X] = "2x",
+    [UI_MENU_FRAME_GEN_FSR3] = "FSR 3",
+    [UI_MENU_FRAME_GEN_FSR4] = "FSR 4",
+    [UI_MENU_OBJECT_MOTION] = "물체 움직임",
+    [UI_MENU_OBJECT_MOTION_DESC] = "카메라뿐 아니라 캐릭터, 무기 등 물체의 움직임도 FSR 프레임 생성에 전달합니다. 생성한 프레임이 더 "
+                                   "정확해지지만 프레임 시간이 약간 늘 수 있습니다. 여기서 끄지 않으면 FSR 3 또는 FSR 4와 함께 자동으로 켜집니다. "
+                                   "변경 사항은 즉시 적용됩니다.",
+    [UI_MENU_OBJECT_MOTION_DISABLED] = "프레임 생성이 FSR 3 또는 FSR 4여야 합니다",
+    [UI_MENU_OBJECT_MOTION_HELD] = "3D 업스케일러에 필요합니다",
+    [UI_MENU_GROUP_TESTING] = "테스트",
+    [UI_MENU_TICK] = "게임 속도 보정",
+    [UI_MENU_TICK_DESC] = "자동은 어떤 프레임 레이트에서도 게임을 정상 속도로 유지합니다. 다른 모드는 테스트용입니다. 끄기는 "
+                          "원래 타이밍(60 FPS 미만에서 느려짐), 프레임당 1단계는 기준값이며, 프레임당 2~4단계는 게임을 그 "
+                          "배수만큼 빠르게 실행합니다.",
+    [UI_MENU_TICK_ONCE] = "프레임당 1단계", [UI_MENU_TICK_TWO] = "프레임당 2단계",
+    [UI_MENU_TICK_THREE] = "프레임당 3단계", [UI_MENU_TICK_FOUR] = "프레임당 4단계",
+    [UI_MENU_LOGIC_OVERLAP] = "게임과 그래픽 동시 처리",
+    [UI_MENU_LOGIC_OVERLAP_DESC] = "Steam Deck 같은 휴대용 기기용: 60fps 미만에서 그래픽 칩이 그리는 동안 게임이 계속 진행되어 "
+                                   "프레임 속도가 올라갑니다. 별도 그래픽 카드가 있는 PC에서는 이득이 없습니다. "
+                                   "Steam Deck에서는 기본으로 켜집니다.",
+    [UI_MENU_VK_RECORDER] = "그래픽 명령을 별도 스레드로",
+    [UI_MENU_VK_RECORDER_DESC] = "Steam Deck 같은 휴대용 기기용: 두 번째 스레드가 그래픽 드라이버 호출을 맡아, 프로세서가 한계일 때 "
+                                 "프레임 속도가 올라갑니다. AMD 카드가 있는 PC에서는 일부 드라이버에서 충돌이 있었습니다. "
+                                 "Steam Deck에서는 기본으로 켜집니다.",
+    [UI_MENU_CLOCK_HOLD] = "프로세서 클럭 높게 유지",
+    [UI_MENU_CLOCK_HOLD_DESC] = "Steam Deck 같은 휴대용 기기용: 프로세서가 절전을 위해 클럭을 낮추는 한산한 곳에서 프레임이 조금 "
+                                "올라갑니다. 배터리를 눈에 띄게 더 쓰고 기기가 더 따뜻해집니다. 격렬한 전투에서는 이득이 "
+                                "없습니다.",
+    [UI_MENU_TICK_SLOW] = "테스트 프레임 지연",
+    [UI_MENU_TICK_SLOW_DESC] = "테스트 전용: 매 프레임의 게임 단계 전에 이만큼 기다려 느린 PC를 흉내 냅니다(17ms는 약 "
+                               "30 FPS). 0은 끕니다.",
     [UI_MENU_GROUP_SCHED] = "스케줄링", [UI_MENU_GROUP_SHADERS] = "셰이더와 파이프라인",
     [UI_MENU_GROUP_TEXMEM] = "텍스처와 메모리", [UI_MENU_GROUP_FIXES] = "렌더링 수정",
     [UI_MENU_GROUP_VULKAN] = "Vulkan", [UI_MENU_GROUP_DIAG] = "진단",
@@ -1897,11 +2012,6 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
     [UI_MENU_RAIDERS_3D_BALANCED] = "Équilibrée (59 %)",
     [UI_MENU_RAIDERS_3D_PERFORMANCE] = "Performance (50 %)",
     [UI_MENU_RAIDERS_3D_ULTRA] = "Ultra performance (33 %)",
-    [UI_MENU_RAIDERS_TICK] = "Vitesse du jeu sous 60 FPS (expérimental)",
-    [UI_MENU_RAIDERS_TICK_DESC] = "Activé : quand le jeu passe sous 60 images par seconde, il calcule plusieurs étapes "
-                                  "par image et garde sa vitesse normale au lieu de ralentir. Cela demande plus de "
-                                  "processeur, et le son peut grésiller ou les écrans de chargement clignoter. "
-                                  "Désactivé : le rythme d'origine. Redémarrez pour appliquer.",
     [UI_MENU_UPSCALER] = "Mise à l'échelle de la fenêtre",
     [UI_MENU_UPSCALER_DESC] = "Façon d'agrandir l'image quand la fenêtre est plus grande que la résolution du jeu. FSR "
                               "garde des contours et des détails plus nets que le bilinéaire.",
@@ -2408,11 +2518,6 @@ static const char *const text_de[UI_TEXT_COUNT] = {
     [UI_MENU_RAIDERS_3D_BALANCED] = "Ausgewogen (59 %)",
     [UI_MENU_RAIDERS_3D_PERFORMANCE] = "Leistung (50 %)",
     [UI_MENU_RAIDERS_3D_ULTRA] = "Ultra-Leistung (33 %)",
-    [UI_MENU_RAIDERS_TICK] = "Spieltempo unter 60 FPS (experimentell)",
-    [UI_MENU_RAIDERS_TICK_DESC] = "An: Fällt die Bildrate unter 60, rechnet das Spiel mehrere Schritte pro Bild und "
-                                  "behält sein normales Tempo, statt langsamer zu werden. Das kostet mehr CPU-Zeit; "
-                                  "der Ton kann knistern und Ladebildschirme können flackern. Aus: das ursprüngliche "
-                                  "Tempo. Wirkt nach einem Neustart.",
     [UI_MENU_UPSCALER] = "Skalierung aufs Fenster",
     [UI_MENU_UPSCALER_DESC] = "Wie das Bild skaliert wird, wenn das Fenster größer als die Spielauflösung ist. FSR "
                               "hält Kanten und Details schärfer als bilinear.",
@@ -2877,11 +2982,6 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_RAIDERS_3D_BALANCED] = "Equilibrada (59 %)",
     [UI_MENU_RAIDERS_3D_PERFORMANCE] = "Rendimiento (50 %)",
     [UI_MENU_RAIDERS_3D_ULTRA] = "Ultrarrendimiento (33 %)",
-    [UI_MENU_RAIDERS_TICK] = "Velocidad bajo 60 FPS (experimental)",
-    [UI_MENU_RAIDERS_TICK_DESC] = "Activado: cuando baja de 60 fotogramas por segundo, el juego calcula varios pasos "
-                                  "por fotograma y mantiene su velocidad normal en vez de ralentizarse. Usa más CPU, y "
-                                  "puede haber chasquidos en el sonido o parpadeos en las pantallas de carga. "
-                                  "Desactivado: el ritmo original. Reinicia para aplicarlo.",
     [UI_MENU_UPSCALER] = "Escalado a la ventana",
     [UI_MENU_UPSCALER_DESC] = "Cómo se escala la imagen cuando la ventana es mayor que la resolución del juego. FSR "
                               "mantiene bordes y detalles más nítidos que el bilineal.",
@@ -3347,11 +3447,6 @@ static const char *const text_it[UI_TEXT_COUNT] = {
     [UI_MENU_RAIDERS_3D_BALANCED] = "Bilanciata (59 %)",
     [UI_MENU_RAIDERS_3D_PERFORMANCE] = "Prestazioni (50 %)",
     [UI_MENU_RAIDERS_3D_ULTRA] = "Ultra prestazioni (33 %)",
-    [UI_MENU_RAIDERS_TICK] = "Velocità sotto i 60 FPS (sperimentale)",
-    [UI_MENU_RAIDERS_TICK_DESC] = "Attivo: quando si scende sotto i 60 fotogrammi al secondo, il gioco calcola più "
-                                  "passi per fotogramma e mantiene la velocità normale invece di rallentare. Usa più "
-                                  "CPU, e possono comparire scricchiolii nell'audio o sfarfallii nei caricamenti. "
-                                  "Disattivo: il ritmo originale. Riavvia per applicare.",
     [UI_MENU_UPSCALER] = "Scalatura alla finestra",
     [UI_MENU_UPSCALER_DESC] = "Come viene ingrandita l'immagine quando la finestra è più grande della risoluzione del "
                               "gioco. FSR mantiene bordi e dettagli più nitidi del bilineare.",
@@ -3807,11 +3902,6 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
     [UI_MENU_RAIDERS_3D_BALANCED] = "Equilibrada (59 %)",
     [UI_MENU_RAIDERS_3D_PERFORMANCE] = "Desempenho (50 %)",
     [UI_MENU_RAIDERS_3D_ULTRA] = "Ultra desempenho (33 %)",
-    [UI_MENU_RAIDERS_TICK] = "Velocidade abaixo de 60 FPS (experimental)",
-    [UI_MENU_RAIDERS_TICK_DESC] = "Ligado: quando cai abaixo de 60 quadros por segundo, o jogo calcula vários passos "
-                                  "por quadro e mantém a velocidade normal em vez de ficar lento. Usa mais CPU, e o "
-                                  "som pode estalar ou as telas de carregamento piscar. Desligado: o ritmo original. "
-                                  "Reinicie para aplicar.",
     [UI_MENU_UPSCALER] = "Escala para a janela",
     [UI_MENU_UPSCALER_DESC] = "Como a imagem é ampliada quando a janela é maior que a resolução do jogo. O FSR mantém "
                               "bordas e detalhes mais nítidos que o bilinear.",
@@ -4257,11 +4347,6 @@ static const char *const text_ja[UI_TEXT_COUNT] = {
     [UI_MENU_RAIDERS_3D_BALANCED] = "バランス（59 %）",
     [UI_MENU_RAIDERS_3D_PERFORMANCE] = "パフォーマンス（50 %）",
     [UI_MENU_RAIDERS_3D_ULTRA] = "ウルトラパフォーマンス（33 %）",
-    [UI_MENU_RAIDERS_TICK] = "60 FPS 未満でのゲーム速度（試験的）",
-    [UI_MENU_RAIDERS_TICK_DESC] = "オン：60 "
-                                  "FPSを下回ると1フレームに複数回ゲームを進め、遅くならずに通常の速度を保ちます。C"
-                                  "PUの負荷が増え、音のノイズやロード画面のちらつきが出ることがあります。オフ：本来の"
-                                  "動作です。再起動後に反映されます。",
     [UI_MENU_UPSCALER] = "ウィンドウへの拡大",
     [UI_MENU_UPSCALER_DESC] = "ウィンドウがゲームの解像度より大きいときの拡大方法です。FSRはバイリニアより輪郭や細部"
                               "がくっきりします。",
@@ -4708,9 +4793,6 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_MENU_RAIDERS_3D_BALANCED] = "平衡（59 %）",
     [UI_MENU_RAIDERS_3D_PERFORMANCE] = "性能（50 %）",
     [UI_MENU_RAIDERS_3D_ULTRA] = "超级性能（33 %）",
-    [UI_MENU_RAIDERS_TICK] = "低于 60 FPS 时的游戏速度（实验性）",
-    [UI_MENU_RAIDERS_TICK_DESC] = "开启：帧率低于60时，游戏每帧运算多步，保持正常速度而不会变慢。会占用更多CPU，并"
-                                  "可能出现爆音或加载画面闪烁。关闭：原本的节奏。重启后生效。",
     [UI_MENU_UPSCALER] = "缩放到窗口",
     [UI_MENU_UPSCALER_DESC] = "窗口大于游戏分辨率时如何放大画面。FSR的边缘和细节比双线性更清晰。",
     [UI_MENU_UPSCALER_FSR] = "AMD FSR 1",

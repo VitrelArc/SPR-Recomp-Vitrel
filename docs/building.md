@@ -67,8 +67,15 @@ extracted dump. From the repository root, in PowerShell:
    .venv\Scripts\python tools\build_game.py --version raiders --exefs "<dump>\updates\65536\exefs" --romfs "<dump>\updates\65536\romfs"
    ```
 
-   `--raiders-mouse` adds the Raiders hooks, the direct mouse camera and the fixed tick (`raiders_tick`); without it the
-   game builds with neither. The generated C is about 1.1 GB. A later build recompiles only what changed; after a runtime change,
+   `tools\build_game.py --version raiders` also builds the sandboxed Direct connection helper
+   `build\raiders\net\direct\spr-direct-bridge.exe` (or `spr-direct-bridge` on Linux); pass `--direct-bridge-only` to
+   rebuild only that helper without a dump. The optional Steam and Epic Online Services helpers are built separately
+   against Valve's Steamworks SDK and Epic's EOS C SDK (neither SDK is included in this repository); see
+   [tools/steam_bridge/README.md](../tools/steam_bridge/README.md),
+   [tools/eos_bridge/README.md](../tools/eos_bridge/README.md), and
+   [runtime/direct/README.md](../runtime/direct/README.md).
+
+   The generated C is about 1.1 GB. A later build recompiles only what changed; after a runtime change,
    `ninja -f build\raiders\build.ninja` from the repository root relinks. A `game.ico` in `build\raiders` becomes the
    executable's icon.
 

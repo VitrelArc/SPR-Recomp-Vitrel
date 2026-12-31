@@ -23,8 +23,11 @@ Set `FRAME_GEN=2x` in `dkb.ini`, or `TOTK_FRAME_GEN=2x` in the environment. It c
 
 Without these, no made frames are produced (one log line says why) and presentation is unchanged:
 
-- Bananza only.
-- Present mode `mailbox` or `immediate` (`TOTK_VK_PRESENT`). With `fifo` the two presents per game frame would block the present thread.
+- Not TotK, which keeps its back-edge pacing (Bananza and *Splatoon Raiders* qualify).
+- Present mode `mailbox` or `immediate` (`TOTK_VK_PRESENT`), or `fifo` / FIFO relaxed when the display refresh is at least
+  2.1 times the game's rate (`fg_pace.h` `fg_pace_fifo_ok`: 126 Hz for a game at 60 fps). Each FIFO present waits one
+  refresh at most, so the two presents of a game frame fit; below that the log names the refresh and the rate needed,
+  and the rate is followed while refused. AMD's driver has no mailbox: `mailbox` falls back to FIFO relaxed there.
 - Window texture format 8-bit UNORM (RGBA8 or BGRA8) with blit-source support.
 - Not with native HDR output (the picture holds PQ code values, which cannot be blended).
 
@@ -35,7 +38,7 @@ If set-up fails (missing push descriptors, format support, pipeline or image cre
 - No history: the first frame, after a hitch, a crop change, or after a skip for the reasons above.
 - Hitch: more than 100 ms since the previous game frame (loading, pause). The history starts again.
 - Crop change: the window texture crop size changed; images are rebuilt and the history starts again.
-- Over refresh: 2 / interval exceeds the monitor refresh by more than 5% (60 Hz is assumed if the refresh is unknown).
+- Over refresh: with `mailbox`, 2 / interval exceeds the monitor refresh by more than 5%. With `immediate`, where presents never wait, only when the game's own rate, 1 / interval, does: a 360 Hz monitor gets made frames up to 378 fps of the game. (60 Hz is assumed if the refresh is unknown.)
 
 A skipped frame is shown as the game's frame alone.
 
@@ -52,12 +55,20 @@ Every 5 seconds:
 - real cut short: the game's frame was flipped before its half-interval wait ended because a newer frame was already waiting.
 - late >2 ms: the game's frame flipped more than 2 ms after its due time.
 
+A second line gives the spacing of the shown frames: the gaps between flips against half the interval (mean, the share
+more than 2 ms off, the 99th percentile) and the time the present calls of a job took.
+
+With FSR one more line says how many of the made frames were AMD's, and why the others were not: `fg: 5.0 s: made by FSR N; by the built-in 2x: FSR not ready A, no inputs B, its history restarted C`
+
 ## Known limits
 
 - The overlay is drawn last on every shown frame and is never interpolated. The game's own UI is part of the game picture the made frame is built from.
 - Input latency is unchanged: the made frame is not newer than the real one.
 - Extra GPU cost: a blit, luma, block matching, median and synthesis pass per game frame.
 - Experimental: artifacts around fast or occluded motion are expected.
+- Under FIFO it needs a display of at least 2.1 times the game's rate; a 60 Hz or 120 Hz display gets no made frames
+  at a game rate of 60.
+- The performance overlay's frame rate counts game frames only; while frames are being made it adds the shown rate next to it, as the `fg:` line does. When the game runs too fast for 2x on the display, the full overlay says `Frame gen paused: above N fps` instead. N is the display's refresh divided by 2.1 under FIFO, half the refresh plus 5% under mailbox, and the refresh plus 5% under immediate (171, 189 and 378 fps at 360 Hz).
 
 ## Attribution
 
