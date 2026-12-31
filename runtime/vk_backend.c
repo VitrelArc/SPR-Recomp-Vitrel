@@ -29,7 +29,6 @@
 #include "nvn_api.h"
 #include "vk.h"
 #include "vk_exec.h"
-#include "vk_fgauto.h"
 #include "platform/platform.h"
 
 #define WEAK __attribute__((weak))
@@ -42,26 +41,24 @@ static PresentJob job;
 static int pending, busy, present_thread;
 
 // Sleeps on a high-resolution timer to 1 ms before at, then yields until at: the timer alone wakes up to ~0.5 ms late.
-void vk_wait_until(uint64_t at) {
+static void wait_until(uint64_t at) {
     uint64_t now = kern_now_ns();
     if (at > now + 1500000) plat_wait_ns(at - now - 1000000);
     while (kern_now_ns() < at) plat_yield();
 }
 
 // TOTK_PRESENT_HOLD: 1 holds the host present until the pacer's display time (back-edge pacing), 0 sends it once the
-// blit is submitted and leaves the pacing to nvnWindowAcquireTexture alone. Unset: 0 for Bananza, 1 for others. While
+// blit is submitted and leaves the pacing to nvnWindowAcquireTexture alone. Unset: 1 for TotK, 0 for Bananza. While
 // this thread holds frame N, the present of frame N+1 stays queued and every vk_present_drain waits for it. Bananza's
 // job workers drain on their reads of GPU-written storage (vk_be_guest_read), so the wait for the display landed in
 // the middle of the game's frame work; its frame-rate controller counted it as work and asked for 3 vsyncs (20 fps)
 // for about two minutes of the scripted test. Without the hold, a 200 s run of that test asked for 1 vsync on 5,770 of
 // its first 5,900 frames (29 at 3, against 2,558 with the hold) and averaged 58.8 fps.
-// Raiders holds: nothing else evens out its presents, which followed the game's uneven calls (12 to 31 ms apart at a
-// steady 60 fps), and its speed does not depend on when they return.
 static int present_hold(void) {
     static int on = -1;
     if (on < 0) {
         const char *e = cfg_get("TOTK_PRESENT_HOLD");
-        on = e && *e ? strcmp(e, "0") != 0 : rt_game_version != 0 || !strcmp(rt_game_target, "raiders");
+        on = e && *e ? strcmp(e, "0") != 0 : rt_game_version != 0;   // 0: Bananza
         rt_log("vk: the host present %s (TOTK_PRESENT_HOLD=%d)",
                on ? "waits for the pacer's display time" : "goes out once its blit is submitted", on);
     }
@@ -89,11 +86,8 @@ static void present_main(void *arg) {
         plat_mutex_unlock(&pl);
         // Frame generation (TOTK_FRAME_GEN, vk_framegen.c): its command buffer is the only reader of the game's texture, so
         // `made` replaces the blit below, and busy goes down as soon as that buffer is submitted
-        int made = vk_fg_record(j.image, j.format, j.w, j.h, j.has_crop ? j.crop : NULL);
-        // frame_gen = auto (vk_fgauto.cpp): the same, but its display thread presents every picture
-        if (flight_on && vk_fgauto_wanted()) vk_thumbs_frame(j.frame);
-        int fgauto = !made && vk_fgauto_record(j.image, j.format, j.w, j.h, j.has_crop ? j.crop : NULL, j.at);
-        if (!made && !fgauto) {
+        int made = vk_fg_record(j.image, j.format, j.w, j.h, j.has_crop ? j.crop : NULL, j.frame);
+        if (!made) {
             if (flight_on) vk_thumbs_frame(j.frame);
             vk_present_blit(j.image, VK_IMAGE_LAYOUT_GENERAL, j.format, j.w, j.h, j.has_crop ? j.crop : NULL);
         }
@@ -106,11 +100,10 @@ static void present_main(void *arg) {
         plat_cond_broadcast(&pcv);
         plat_mutex_unlock(&pl);
         uint64_t t0 = kern_now_ns();
-        if (fgauto) vk_fgauto_queue();
-        else if (made) vk_fg_show(job_pending, flight_on ? j.frame : 0);   // paces and flips itself, and never waits on a new job
-        else if (present_hold()) vk_wait_until(j.at);
+        if (made) vk_fg_show(job_pending, flight_on ? j.frame : 0);   // paces and flips itself, and never waits on a new job
+        else if (present_hold()) wait_until(j.at);
         uint64_t t1 = kern_now_ns();
-        if (!made && !fgauto) vk_present_flip();
+        if (!made) vk_present_flip();
         // TOTK_TRACE=present: one line per present: the host present's interval, the interval of the game's present
         // calls (when the host present went out before back-edge pacing), the wait and how far past its target it went
         if (rt_trace & RT_TRACE_PRESENT)

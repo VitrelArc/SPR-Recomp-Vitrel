@@ -36,6 +36,7 @@ typedef enum {
     UI_PERF_LINE_FPS,
     UI_PERF_LINE_FPS_SHOWN,
     UI_MENU_GRAPHICS,         // group heading over the resolution rows
+    UI_MENU_UPSCALING,        // group heading over the upscaler rows
     UI_MENU_OUTPUT_RES, UI_MENU_OUTPUT_RES_DESC,
     UI_MENU_ULTRAWIDE, UI_MENU_ULTRAWIDE_DESC, UI_MENU_WIDE_RES, UI_MENU_WIDE_RES_DESC,
     UI_MENU_HUD_POSITION, UI_MENU_HUD_POSITION_DESC, UI_MENU_HUD_EDGES, UI_MENU_HUD_CENTERED,
@@ -50,7 +51,6 @@ typedef enum {
     UI_MENU_ASPECT, UI_MENU_ASPECT_DESC, UI_MENU_ASPECT_FIT, UI_MENU_ASPECT_STRETCH,
     UI_MENU_FOV, UI_MENU_FOV_DESC,
     UI_MENU_SHARPNESS, UI_MENU_SHARPNESS_DESC,
-    UI_MENU_FRAME_GEN, UI_MENU_FRAME_GEN_DESC, UI_MENU_FRAME_GEN_AUTO,
     UI_MENU_SMAA, UI_MENU_SMAA_DESC, UI_MENU_SMAA_LOW, UI_MENU_SMAA_MEDIUM, UI_MENU_SMAA_HIGH,
     UI_MENU_COLOR,            // group heading over the colour rows
     UI_MENU_COLOR_PRESET, UI_MENU_COLOR_PRESET_DESC, UI_MENU_COLOR_DEFAULT, UI_MENU_COLOR_VIVID, UI_MENU_COLOR_CLARITY,
@@ -206,6 +206,8 @@ typedef enum {
     UI_MENU_OV_NO_UPSCALER,   // Bananza: the game ran no upscaler lately (its dynamic resolution reached the full size)
     UI_MENU_OV_FMT_FSR,       // "AMD FSR 1, sharpness %d%%"
     UI_MENU_OV_SCALE_NONE, UI_MENU_OV_SCALE_BILINEAR,
+    UI_MENU_OV_SHOWN,         // %s: what makes the frames between, UI_MENU_FRAME_GEN_*
+    UI_MENU_OV_FG_PAUSED,     // frame generation is on but makes no frames: the game is faster than %d fps
     // on-screen messages (ov_system.c show_error)
     UI_MENU_GAME_ERROR,       // "%s": the code, such as 2110-2003
     UI_MENU_NO_LOCAL_PLAY,

@@ -10,6 +10,7 @@
 #include "cfg.h"
 #include "host.h"
 #include "vk.h"
+#include "vk_frame_inputs.h"
 #include "platform/platform.h"
 
 static VkCtx g_vk;
@@ -260,11 +261,6 @@ retry:
             g_vk.xfer_family = i;
             break;
         }
-    g_vk.present_family = UINT32_MAX;
-    for (uint32_t i = 0; i < nq && g_vk.present_family == UINT32_MAX; i++)
-        if ((qp[i].queueFlags & VK_QUEUE_COMPUTE_BIT) && !(qp[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) &&
-            gfx_window_vk_presentable(g_vk.instance, g_vk.phys, i))
-            g_vk.present_family = i;
     free(qp);
     rt_log("vk: using gpu %d: %s", best, g_vk.props.deviceName);
     vk_mem_class_log(&g_vk.props, &g_vk.mem_props);
@@ -294,6 +290,9 @@ typedef struct {
     VkPhysicalDeviceAddressBindingReportFeaturesEXT abr;
     VkPhysicalDevicePipelineExecutablePropertiesFeaturesKHR pei;
     VkPhysicalDevicePrimitiveTopologyListRestartFeaturesEXT lrs;
+    VkPhysicalDeviceCooperativeMatrixFeaturesKHR coop;
+    VkPhysicalDeviceShaderFloat8FeaturesEXT float8;
+    VkPhysicalDeviceShaderImageAtomicInt64FeaturesEXT img64;
 } FeatureChain;
 
 static int create_device(void) {
@@ -369,6 +368,17 @@ static int create_device(void) {
                          VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PIPELINE_EXECUTABLE_PROPERTIES_FEATURES_KHR);
         }
     }
+    // What the shaders of AMD's FSR 4 frame generation declare (vk_ffx.c). Its setting is live, so they are on wherever the
+    // GPU has them; no shader of ours uses them.
+    if (has_ext(ep, ne, VK_KHR_COOPERATIVE_MATRIX_EXTENSION_NAME) && has_ext(ep, ne, VK_EXT_SHADER_FLOAT8_EXTENSION_NAME) &&
+        has_ext(ep, ne, VK_EXT_SHADER_IMAGE_ATOMIC_INT64_EXTENSION_NAME) && g_vk.props.vendorID == 0x1002) {
+        ext[n_ext++] = VK_KHR_COOPERATIVE_MATRIX_EXTENSION_NAME;
+        ext[n_ext++] = VK_EXT_SHADER_FLOAT8_EXTENSION_NAME;
+        ext[n_ext++] = VK_EXT_SHADER_IMAGE_ATOMIC_INT64_EXTENSION_NAME;
+        CHAIN(coop, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_COOPERATIVE_MATRIX_FEATURES_KHR);
+        CHAIN(float8, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT8_FEATURES_EXT);
+        CHAIN(img64, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_IMAGE_ATOMIC_INT64_FEATURES_EXT);
+    }
     // Graphics pipeline library: chained last so it can be dropped again when vk_caps_gpl declines it.
     void **gpl_link = NULL;
     if (has_ext(ep, ne, VK_KHR_PIPELINE_LIBRARY_EXTENSION_NAME) && has_ext(ep, ne, VK_EXT_GRAPHICS_PIPELINE_LIBRARY_EXTENSION_NAME)) {
@@ -390,7 +400,7 @@ static int create_device(void) {
         vkGetPhysicalDeviceProperties2(g_vk.phys, &p2);
         if (!vk_caps_gpl(&c->gpl, &gp)) { *gpl_link = NULL; n_ext -= 2; }
     }
-    // DLSS on an NVIDIA GPU: the device extensions NVIDIA NGX asks for (vk_dlss.c), where the device has
+    // upscaler = dlss on an NVIDIA GPU: the device extensions NVIDIA NGX asks for (vk_dlss.c), where the device has
     // them, after the two above that n_ext -= 2 may take back. VK_EXT_buffer_device_address stays out when the core
     // bufferDeviceAddress feature is on: both together are invalid (VUID-VkDeviceCreateInfo-pNext-04748).
     if (g_vk.props.vendorID == 0x10de) {
@@ -449,7 +459,7 @@ static int create_device(void) {
     }
 
     float prio = 1.0f;
-    VkDeviceQueueCreateInfo qi[3] = {
+    VkDeviceQueueCreateInfo qi[2] = {
         {.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, .queueFamilyIndex = g_vk.gfx_family, .queueCount = 1,
          .pQueuePriorities = &prio}};
     uint32_t nqi = 1;
@@ -458,9 +468,6 @@ static int create_device(void) {
                                           .queueFamilyIndex = g_vk.xfer_family, .queueCount = 1, .pQueuePriorities = &prio};
         nqi = 2;
     }
-    if (g_vk.present_family != UINT32_MAX)
-        qi[nqi++] = (VkDeviceQueueCreateInfo){.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,
-                                              .queueFamilyIndex = g_vk.present_family, .queueCount = 1, .pQueuePriorities = &prio};
     VkDeviceCreateInfo di = {.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, .pNext = &c->f2, .queueCreateInfoCount = nqi,
                              .pQueueCreateInfos = qi, .enabledExtensionCount = n_ext, .ppEnabledExtensionNames = ext};
     VkResult r = vkCreateDevice(g_vk.phys, &di, NULL, &g_vk.device);
@@ -469,7 +476,6 @@ static int create_device(void) {
     vkGetDeviceQueue(g_vk.device, g_vk.gfx_family, 0, &g_vk.gfx_queue);
     if (g_vk.xfer_family != g_vk.gfx_family) vkGetDeviceQueue(g_vk.device, g_vk.xfer_family, 0, &g_vk.xfer_queue);
     else { g_vk.xfer_queue = g_vk.gfx_queue; g_vk.xfer_shared = 1; }
-    if (g_vk.present_family != UINT32_MAX) vkGetDeviceQueue(g_vk.device, g_vk.present_family, 0, &g_vk.present_queue);
 
     VkPhysicalDeviceExternalMemoryHostPropertiesEXT emh = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_MEMORY_HOST_PROPERTIES_EXT};
     VkPhysicalDeviceProperties2 p2 = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &emh};
@@ -502,6 +508,7 @@ static void destroy_all(void) {
     if (g_vk.device) vkDeviceWaitIdle(g_vk.device);
     if (g_vk.device) vk_clear_shutdown(g_vk.device);
     if (g_vk.device) vk_dlss_release();
+    if (g_vk.device) vk_frame_inputs_release();
     if (g_vk.device) vk_astc_release();
     if (g_vk.device) vk_crumbs_release();
     if (g_vk.timeline) vkDestroySemaphore(g_vk.device, g_vk.timeline, NULL);
@@ -598,7 +605,7 @@ void vk_device_fault_report(VkResult r) {
     if (q == VK_SUCCESS && ai && vi) q = get(c->device, &n, &info);
     if (bin && (q == VK_SUCCESS || q == VK_INCOMPLETE)) {
         // Best effort: any failure here is a log line only. The dump can hold derived shader code, so it stays in the
-        // local logs folder next to dkb.log and is never attached to reports.
+        // local logs folder next to spr.log and is never attached to reports.
         const VkDeviceFaultVendorBinaryHeaderVersionOneEXT *h = bin;
         if (n.vendorBinarySize >= sizeof *h)
             rt_log("vk: device fault binary header: vendor %#x device %#x driver %#x app name offset %u app version %#x "

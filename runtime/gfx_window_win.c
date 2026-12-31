@@ -205,65 +205,6 @@ static void refresh_rate_update(HWND h, int force) {
     gfx_window_set_refresh(monitor_rate_hz(mon));
 }
 
-// ---- when that monitor's refreshes begin, for frame generation (vk_fgauto.cpp): a thread waits for each while it is asked
-// for. A wake comes a little late, never early, so the time kept follows an early one quickly and a late one slowly. A
-// display whose refreshes follow the presents (VRR) or that cannot tell gives no steady times: 0 then.
-typedef struct { HDC hdc; UINT adapter; LUID luid; UINT source; } KmtOpen;   // d3dkmthk.h's, by their layout
-typedef struct { UINT adapter, device, source; } KmtWait;
-static volatile int64_t g_vb_ns, g_vb_asked;
-
-static void vblank_main(void *arg) {
-    (void)arg;
-    plat_thread_priority(PLAT_PRIO_HIGHEST);
-    HMODULE gdi = GetModuleHandleW(L"gdi32.dll");
-    LONG(WINAPI *open)(KmtOpen *) = (void *)GetProcAddress(gdi, "D3DKMTOpenAdapterFromHdc");
-    LONG(WINAPI *wait)(const KmtWait *) = (void *)GetProcAddress(gdi, "D3DKMTWaitForVerticalBlankEvent");
-    LONG(WINAPI *shut)(const UINT *) = (void *)GetProcAddress(gdi, "D3DKMTCloseAdapter");
-    if (!open || !wait || !shut) return;
-    KmtWait kw = {0};
-    HMONITOR on = NULL;
-    double at = 0, off = 0, hz = 0;   // the time kept, and how far from it the wakes are, both smoothed
-    int seen = 0;
-    for (;;) {
-        int64_t now = (int64_t)plat_now_ns();
-        HMONITOR mon = g_rate_mon;
-        if (now - plat_cas64(&g_vb_asked, 0, 0) > 1000000000 || !mon) {   // nobody asks
-            plat_xchg64(&g_vb_ns, 0), seen = 0;
-            plat_sleep_ms(20);
-            continue;
-        }
-        if (mon != on || hz != gfx_window_refresh_hz()) {
-            if (kw.adapter) shut(&kw.adapter);
-            kw.adapter = 0, on = mon, hz = gfx_window_refresh_hz(), seen = 0;
-            MONITORINFOEXW mi = {.cbSize = sizeof mi};
-            HDC dc = GetMonitorInfoW(mon, (MONITORINFO *)&mi) ? CreateDCW(mi.szDevice, NULL, NULL, NULL) : NULL;
-            KmtOpen ko = {.hdc = dc};
-            if (dc && !open(&ko)) kw.adapter = ko.adapter, kw.source = ko.source;
-            if (dc) DeleteDC(dc);
-        }
-        if (!kw.adapter || hz <= 0 || wait(&kw)) {
-            plat_xchg64(&g_vb_ns, 0), seen = 0;
-            plat_sleep_ms(100);
-            continue;
-        }
-        double t = (double)plat_now_ns(), step = 1e9 / hz;
-        if (!seen) at = t, off = 0;
-        at += floor((t - at) / step + 0.5) * step;
-        double d = t - at;
-        at += d < 0 ? d * 0.5 : d * 0.01;
-        off += (fabs(d) - off) * 0.02;
-        if (seen < 60) seen++;
-        plat_xchg64(&g_vb_ns, seen == 60 && off < step * 0.15 ? (int64_t)at : 0);
-    }
-}
-
-int64_t gfx_window_vblank_ns(void) {
-    static volatile int32_t started;
-    plat_xchg64(&g_vb_asked, (int64_t)plat_now_ns());
-    if (!plat_xchg32(&started, 1)) plat_thread_spawn(vblank_main, NULL, "vblank", 0);
-    return plat_cas64(&g_vb_ns, 0, 0);
-}
-
 // Whether Windows' "Use HDR" is on for the display the window is on: 1, 0, or -1 when it cannot tell. NVIDIA's driver
 // offers HDR10 surface formats with it off too, and an HDR10 swapchain then switches the display to HDR itself, as an
 // exclusive full screen would, and the desktop's colours stay wrong after the game closes (SPR issue #57, Windows 10).

@@ -447,5 +447,3 @@ int wsys_probe_click(int where) {
     run_on_window(probe_event, &e);
     return 1;
 }
-
-int64_t gfx_window_vblank_ns(void) { return 0; }   // SDL does not tell

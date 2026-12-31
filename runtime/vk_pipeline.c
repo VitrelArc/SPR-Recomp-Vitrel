@@ -697,6 +697,8 @@ static uint32_t vtx_components(const GfxShader *vs, uint32_t l) {
     return kept[at].mask;
 }
 
+uint32_t vk_pipeline_input_components(const GfxShader *vs, uint32_t l) { return vtx_components(vs, l); }
+
 // The NVN format with the first n of the 32-bit components of fmt, or 0 when fmt has other components.
 static uint32_t vtx_narrow_format(uint32_t fmt, uint32_t n) {
     static const uint8_t first[4] = {NVN_FORMAT_R32F, NVN_FORMAT_RG32F, NVN_FORMAT_RGB32F, NVN_FORMAT_RGBA32F};

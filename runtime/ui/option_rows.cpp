@@ -74,6 +74,8 @@ static char g_focus_key[64];             // opt_focus_key: the row that takes th
 static bool g_held;                      // the last row's left / right has been held a while (steppers go faster)
 static float g_bottom;                   // opt_reserve_bottom: kept free under the panes
 static bool g_disable_next;              // opt_disable_next: the next row is greyed out with g_disable_note
+static bool g_disable_off;               // and, a toggle, shows "off"
+static bool g_disable_on;               // ... that shows On whatever its value
 static UiTextId g_disable_note;
 
 // The description pane: this frame's hovered and selected rows, the page's first row, and the last one shown.

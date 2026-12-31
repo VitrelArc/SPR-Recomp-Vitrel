@@ -1,5 +1,5 @@
-// Frame generation (TOTK_FRAME_GEN = 2x; off by default, experimental): a frame made between each two of the game's, from
-// their motion, shown first, then the game's own frame half an interval later. A C rewrite of Hookshot's
+// Frame generation (TOTK_FRAME_GEN = 2x, fsr3 or fsr4; off by default, experimental): a frame made between each two of the
+// game's, from their motion, shown first, then the game's own frame half an interval later. A C rewrite of Hookshot's
 // gpu/vk/vk_framegen.cpp (https://github.com/NotRexed/Hookshot @ fab8cb37641714bd839ae83c2a7bc582bedc4d70, GPL-3.0) with
 // its shaders runtime/shaders/fg_*.comp:
 //   1. the crop of the window texture is copied into an RGBA8 history image (the game draws over its texture next frame)
@@ -14,7 +14,13 @@
 // texture is read only by the command buffer vk_fg_record submits, and the swapchain is touched only through
 // vk_present_image and vk_present_flip.
 // Any failure turns the pass off for the session with one log line, and the present goes on as without it.
-#include "vk.h"
+//
+// With fsr3 and fsr4 AMD's code (vk_ffx.h) makes the frame of step 3 from the history images and the frame's inputs
+// (vk_frame_inputs.h: depth, camera motion, the picture before the HUD); copying, pacing and presenting stay the same. The
+// built-in frame stands in wherever AMD's cannot be had, so the pace never changes: while its set-up runs, for frames
+// without inputs (menus, loading), and for the first frame after its history broke (a gap, a camera cut, a new size), of
+// which AMD's code gets reset = 1 and its picture is not shown. So the luma is made either way.
+#include "vk_ffx.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -62,6 +68,11 @@ static struct {
     int cur;              // the history image the next frame is copied into; the other holds the frame before
     int shown;            // the history image holding the newest frame (what vk_fg_show presents as the real one)
     int have_prev, fresh;
+    int asked;            // vk_frame_inputs_want is on
+    int fsr_hud;          // AMD's last frame came with the picture before the HUD
+    int fsr_v;            // the version that saw it, 0 = none: its history is broken
+    uint64_t fsr_frame;   // the game's number of that frame
+    int by;               // what made S.made: 2 the built-in passes, 3 or 4 that version of FSR
     uint64_t last_at;     // when the previous job reached vk_fg_record; 0 = none
     int64_t interval;     // the game's frame interval, fg_pace_interval
     // the 5 s log
@@ -79,7 +90,40 @@ static struct {
 // first: that order everywhere), so each holds this lock for its whole run; vk_fg_show copies what it needs and presents
 // without it.
 static PlatMutex fgl = PLAT_MUTEX_INIT;
-enum { SAY_HDR = 1, SAY_MODE = 2, SAY_GAME = 4, SAY_FMT = 8, SAY_BLIT = 16 };
+static uint64_t made_total, last_made_ns;
+static uint64_t last_fsr_ns;          // the last frame AMD's code made ...
+static int last_fsr_v;                // ... and its version
+static uint64_t last_paused_ns;       // the last frame that got no made frame because the game is too fast for 2x here
+static uint32_t paused_max_fps;       // ... and the game's highest rate that would have got one
+enum { SAY_HDR = 1, SAY_MODE = 2, SAY_GAME = 4, SAY_FMT = 8, SAY_BLIT = 16, SAY_HUD = 32 };
+
+// The setting: 0 off, 2 the built-in passes, 3 or 4 that version of FSR.
+static int wanted(void) {
+    const char *v = cfg_value("TOTK_FRAME_GEN");
+    return !strcmp(v, "2x") ? 2 : !strcmp(v, "fsr3") ? 3 : !strcmp(v, "fsr4") ? 4 : 0;
+}
+
+uint64_t vk_fg_counts(int *active) {
+    if (active) {
+        uint64_t last = __atomic_load_n(&last_made_ns, __ATOMIC_RELAXED), now = kern_now_ns();
+        *active = last && now - last < 1000000000ull && wanted() ? 2 : 0;
+        // single built-in frames among AMD's do not change the answer: it would flicker on the overlay
+        last = __atomic_load_n(&last_fsr_ns, __ATOMIC_ACQUIRE);
+        if (*active && wanted() > 2 && last && now - last < 1000000000ull) *active = __atomic_load_n(&last_fsr_v, __ATOMIC_RELAXED);
+    }
+    return __atomic_load_n(&made_total, __ATOMIC_RELAXED);
+}
+
+int vk_fg_paused(void) {
+    uint64_t last = __atomic_load_n(&last_paused_ns, __ATOMIC_ACQUIRE);
+    if (!last || kern_now_ns() - last >= 1000000000ull || !wanted()) return 0;
+    return (int)__atomic_load_n(&paused_max_fps, __ATOMIC_RELAXED);
+}
+
+static void note_paused(uint64_t now, int fifo, int tearing) {
+    __atomic_store_n(&paused_max_fps, (uint32_t)fg_pace_max_fps(fifo, tearing, gfx_window_refresh_hz()), __ATOMIC_RELAXED);
+    __atomic_store_n(&last_paused_ns, now, __ATOMIC_RELEASE);
+}
 
 static void say(int bit, const char *msg, int arg) {
     if (S.said & bit) return;
@@ -166,6 +210,10 @@ static void free_all(VkCtx *c) {
     S.nearest = S.linear = VK_NULL_HANDLE, S.fence = VK_NULL_HANDLE, S.pool = VK_NULL_HANDLE, S.cb = VK_NULL_HANDLE;
 }
 
+static void ask_inputs(int on) {
+    if (S.asked != on) S.asked = on, vk_frame_inputs_want(VK_INPUTS_FRAMEGEN, on);
+}
+
 static int fail(VkCtx *c, const char *what) {
     rt_log("fg: %s: off", what);
     S.dead = 1;
@@ -173,6 +221,8 @@ static int fail(VkCtx *c, const char *what) {
     vkDeviceWaitIdle(c->device);
     vk_queue_unlock();
     free_all(c);
+    ask_inputs(0);
+    vk_ffx_close(c);
     return 0;
 }
 
@@ -333,11 +383,35 @@ static void log_stats(uint64_t now) {
     S.gaps = S.gap_sum = S.off2 = S.shows = S.block_sum = S.block_max = 0;
 }
 
-static int record(VkImage src, VkFormat fmt, int w, int h, const int crop[4]) {
+// AMD's part of a frame's commands, the history copy of it done. Returns the version that made S.made, 0 when the
+// built-in passes have to. in: the frame's inputs, NULL without them.
+static int record_fsr(VkCommandBuffer cb, const VkFrameInputs *in, int v, int64_t gap, int hitch) {
+    if (!in || !v) {
+        S.fsr_v = 0;
+        return 0;
+    }
+    int hud = vk_ffx_hudless_ok(in, S.w, S.h, S.fmt);
+    if (!hud && in->hudless.image && !(S.said & SAY_HUD)) {
+        S.said |= SAY_HUD;
+        rt_log("fg: the picture before the HUD is %ux%u format %d, the shown one %ux%u format %d: FSR goes without it",
+               in->hudless.w, in->hudless.h, (int)in->hudless.format, S.w, S.h, (int)S.fmt);
+    }
+    // a switch between with and without the picture before the HUD breaks the history too: it would hold the other kind
+    int follows = S.fsr_v == v && S.have_prev && !hitch && !in->reset && S.fsr_frame + 1 == in->frame && S.fsr_hud == hud;
+    int ok = vk_ffx_record(cb, in, S.hist[S.cur].img, S.made.img, gap && !hitch ? (float)gap / 1e6f : 16.7f, !follows);
+    full_barrier(cb);
+    S.fsr_v = ok ? v : 0, S.fsr_hud = hud, S.fsr_frame = in->frame;
+    return ok && follows ? v : 0;
+}
+
+static int record(VkImage src, VkFormat fmt, int w, int h, const int crop[4], uint64_t frame) {
     VkCtx *c = vk_ctx();
     if (S.dead || !c) return 0;
     if (gfx_window_closing()) return 0;   // the exit is about to free everything below
-    if (strcmp(cfg_value("TOTK_FRAME_GEN"), "2x")) {   // off, or turned off while running: hand the images back
+    const int want = wanted();
+    if (want < 3) ask_inputs(0), vk_ffx_close(c), S.fsr_v = 0;
+    if (!want) {   // off, or turned off while running: hand the images back
+        __atomic_store_n(&last_made_ns, 0, __ATOMIC_RELAXED);
         if (S.w) {
             vk_queue_lock();
             vkDeviceWaitIdle(c->device);
@@ -405,9 +479,6 @@ static int record(VkImage src, VkFormat fmt, int w, int h, const int crop[4]) {
         }
         S.fmt_ok = fmt;
     }
-    uint64_t now = kern_now_ns();
-    int64_t gap = S.last_at ? (int64_t)(now - S.last_at) : 0;
-    int hitch = S.last_at && fg_pace_hitch(gap);
     S.last_at = now;
     log_stats(now);
     if (gap && !hitch) S.interval = fg_pace_interval(S.interval, gap);
@@ -421,8 +492,20 @@ static int record(VkImage src, VkFormat fmt, int w, int h, const int crop[4]) {
     if (!blend && !hitch && !S.fresh && !S.have_prev) S.no_hist++;
     S.real++;
 
-    // the previous job's command buffer is done long ago; the wait is for the fence's sake
+    // The previous job's command buffer is done long ago; the wait is for the fence's sake. AMD's code relies on it too:
+    // it reuses its descriptor sets and constant buffers after FFX_MAX_QUEUED_FRAMES (4) frames, and with this wait at
+    // most one is unfinished, whatever the frame rate.
     if (vkWaitForFences(c->device, 1, &S.fence, VK_TRUE, 5000000000ull) != VK_SUCCESS) return fail(c, "fence wait timed out");
+    VkFrameInputs in;
+    int have_in = 0, fsr = 0;
+    if (want > 2) {
+        // The game shows a few SDR frames before it switches to its HDR mode: no set-up for them, FSR 4 would keep its memory
+        const int soon_hdr = !hdr && hdr_native_on() && gfx_window_hdr10();
+        int never = 0;
+        have_in = S.asked && vk_frame_inputs_take(frame, &in);
+        fsr = soon_hdr ? 0 : vk_ffx_open(c, want, S.w, S.h, S.fmt, have_in ? in.depth.w : 0, have_in ? in.depth.h : 0, &never);
+        ask_inputs(!never);
+    }
     VkCommandBufferBeginInfo bi = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
                                    .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
     vkResetCommandBuffer(S.cb, 0);
@@ -440,20 +523,25 @@ static int record(VkImage src, VkFormat fmt, int w, int h, const int crop[4]) {
     vkCmdBlitImage(cb, src, VK_IMAGE_LAYOUT_GENERAL, S.hist[cur].img, VK_IMAGE_LAYOUT_GENERAL, 1, &region, VK_FILTER_NEAREST);
     full_barrier(cb);
     const VkImageLayout G = VK_IMAGE_LAYOUT_GENERAL;
-    VkDescriptorImageInfo in[3];
-    in[0] = (VkDescriptorImageInfo){S.nearest, S.hist[cur].view, G};
-    pass(cb, &S.luma, in, S.luma_img[cur].view, qw, qh, NULL, 0);
-    if (blend) {
-        in[0] = (VkDescriptorImageInfo){S.nearest, S.luma_img[prev].view, G};
-        in[1] = (VkDescriptorImageInfo){S.nearest, S.luma_img[cur].view, G};
-        pass(cb, &S.flow, in, S.flow_img[0].view, fw, fh, NULL, 0);
-        in[0] = (VkDescriptorImageInfo){S.nearest, S.flow_img[0].view, G};
-        pass(cb, &S.median, in, S.flow_img[1].view, fw, fh, NULL, 0);
+    VkDescriptorImageInfo tex[3];
+    tex[0] = (VkDescriptorImageInfo){S.nearest, S.hist[cur].view, G};
+    pass(cb, &S.luma, tex, S.luma_img[cur].view, qw, qh, NULL, 0);
+    // no work for AMD's code while the display has no use for its frames
+    S.by = want > 2 ? record_fsr(cb, have_in && !over ? &in : NULL, fsr, gap, hitch) : 0;
+    if (S.by && blend) S.by_fsr++;
+    else if (blend && want > 2) S.no_fsr += !fsr, S.no_in += fsr && !have_in, S.broke += fsr && have_in;
+    if (blend && !S.by) {
+        S.by = 2;
+        tex[0] = (VkDescriptorImageInfo){S.nearest, S.luma_img[prev].view, G};
+        tex[1] = (VkDescriptorImageInfo){S.nearest, S.luma_img[cur].view, G};
+        pass(cb, &S.flow, tex, S.flow_img[0].view, fw, fh, NULL, 0);
+        tex[0] = (VkDescriptorImageInfo){S.nearest, S.flow_img[0].view, G};
+        pass(cb, &S.median, tex, S.flow_img[1].view, fw, fh, NULL, 0);
         const float t = 0.5f;
-        in[0] = (VkDescriptorImageInfo){S.linear, S.hist[prev].view, G};
-        in[1] = (VkDescriptorImageInfo){S.linear, S.hist[cur].view, G};
-        in[2] = (VkDescriptorImageInfo){S.nearest, S.flow_img[1].view, G};
-        pass(cb, &S.synth, in, S.made.view, uw, uh, &t, sizeof t);
+        tex[0] = (VkDescriptorImageInfo){S.linear, S.hist[prev].view, G};
+        tex[1] = (VkDescriptorImageInfo){S.linear, S.hist[cur].view, G};
+        tex[2] = (VkDescriptorImageInfo){S.nearest, S.flow_img[1].view, G};
+        pass(cb, &S.synth, tex, S.made.view, uw, uh, &t, sizeof t);
     }
     // the last barrier orders later writes to the game's texture (the next submissions) after our blit's read of it
     vkEndCommandBuffer(cb);
@@ -463,6 +551,7 @@ static int record(VkImage src, VkFormat fmt, int w, int h, const int crop[4]) {
     vk_queue_lock();
     VkResult r = vkQueueSubmit2(c->gfx_queue, 1, &si, S.fence);
     vk_queue_unlock();
+    if (have_in) vk_frame_inputs_done(frame);
     if (r != VK_SUCCESS) {
         vk_device_fault_report(r);
         char msg[64];
@@ -476,9 +565,10 @@ static int record(VkImage src, VkFormat fmt, int w, int h, const int crop[4]) {
     return blend;
 }
 
-int vk_fg_record(VkImage src, VkFormat fmt, int w, int h, const int crop[4]) {
+int vk_fg_record(VkImage src, VkFormat fmt, int w, int h, const int crop[4], uint64_t frame) {
     plat_mutex_lock(&fgl);
-    int r = record(src, fmt, w, h, crop);
+    int r = record(src, fmt, w, h, crop, frame);
+    if (!r) S.flip_at = 0;   // this frame goes out plain: the next gap is not a made/real one
     plat_mutex_unlock(&fgl);
     return r;
 }
@@ -486,7 +576,7 @@ int vk_fg_record(VkImage src, VkFormat fmt, int w, int h, const int crop[4]) {
 void vk_fg_show(int (*pending)(void), uint64_t frame) {
     plat_mutex_lock(&fgl);
     VkImage made = S.made.img, real = S.hist[S.shown].img;
-    int w = (int)S.w, h = (int)S.h;
+    int w = (int)S.w, h = (int)S.h, by = S.by;
     int64_t interval = S.interval;
     plat_mutex_unlock(&fgl);
     if (!made || !real) return;   // released meanwhile

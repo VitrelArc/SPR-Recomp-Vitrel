@@ -79,6 +79,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_PERF_LINE_FPS] = "%.0f fps",
     [UI_PERF_LINE_FPS_SHOWN] = "%.0f fps · %.0f shown",
     [UI_MENU_GRAPHICS] = "Picture",
+    [UI_MENU_UPSCALING] = "Upscaling",
     [UI_MENU_OUTPUT_RES] = "Render resolution",
     [UI_MENU_ULTRAWIDE] = "Ultrawide",
     [UI_MENU_ULTRAWIDE_DESC] = "Expand the camera's horizontal view for 21:9 or 32:9. Menus keep their proportions. "
@@ -140,11 +141,6 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_FOV_DESC] = "How much of the world the camera shows, in percent of the game's own. Game version 1.4.3 only.",
     [UI_MENU_SHARPNESS] = "FSR sharpness",
     [UI_MENU_SHARPNESS_DESC] = "Sharpening after FSR scaling; 0 turns it off.",
-    [UI_MENU_FRAME_GEN] = "Frame rate (frame generation)",
-    [UI_MENU_FRAME_GEN_DESC] = "The game itself runs at 60. Above that, pictures are made between its own, up to your screen's "
-                               "refresh rate: the motion looks smoother, but the controls answer about one frame later and fast "
-                               "edges can shimmer a little. Experimental.",
-    [UI_MENU_FRAME_GEN_AUTO] = "Automatic",
     [UI_MENU_SMAA] = "Anti-aliasing (SMAA)",
     [UI_MENU_SMAA_DESC] = "Smooths jagged edges on the final picture, after it is scaled to the window and before this "
                           "menu is drawn. The HUD is smoothed too. Higher quality costs more GPU time.",
@@ -477,6 +473,8 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_OV_NO_UPSCALER] = "no upscaler",
     [UI_MENU_OV_FMT_FSR] = "AMD FSR 1, sharpness %d%%", [UI_MENU_OV_SCALE_NONE] = "none (1:1)",
     [UI_MENU_OV_SCALE_BILINEAR] = "bilinear",
+    [UI_MENU_OV_SHOWN] = "Shown %.0f fps (%s)",
+    [UI_MENU_OV_FG_PAUSED] = "Frame gen paused: above %d fps",
     [UI_MENU_GAME_ERROR] = "The game reports an error: %s",
     [UI_MENU_NO_LOCAL_PLAY] = "Local Play needs the console's own wireless.\nLAN Play works in your home network instead: hold L + R and press the left\nstick in for 3 seconds, then choose LAN Play.",
     // Network
@@ -720,6 +718,7 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_PERF_LINE_FPS] = "%.0f к/с",
     [UI_PERF_LINE_FPS_SHOWN] = "%.0f к/с · %.0f на экране",
     [UI_MENU_GRAPHICS] = "Изображение",
+    [UI_MENU_UPSCALING] = "Апскейлинг",
     [UI_MENU_OUTPUT_RES] = "Разрешение рендеринга",
     [UI_MENU_ULTRAWIDE] = "Ультраширокий экран",
     [UI_MENU_ULTRAWIDE_DESC] = "Расширяет обзор камеры по горизонтали для 21:9 или 32:9. Меню сохраняют пропорции. "
@@ -781,11 +780,6 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_FOV_DESC] = "Сколько мира показывает камера, в процентах от игрового. Только для версии игры 1.4.3.",
     [UI_MENU_SHARPNESS] = "Резкость FSR",
     [UI_MENU_SHARPNESS_DESC] = "Повышение резкости после масштабирования FSR; 0 выключает его.",
-    [UI_MENU_FRAME_GEN] = "Частота кадров (генерация кадров)",
-    [UI_MENU_FRAME_GEN_DESC] = "Сама игра работает на 60 кадрах. Выше этого кадры создаются между кадрами игры, вплоть до частоты "
-                               "обновления экрана: движение плавнее, но управление отвечает примерно на кадр позже, а быстрые края "
-                               "могут слегка мерцать. Экспериментально.",
-    [UI_MENU_FRAME_GEN_AUTO] = "Автоматически",
     [UI_MENU_SMAA] = "Сглаживание (SMAA)",
     [UI_MENU_SMAA_DESC] = "Сглаживает лесенки на готовой картинке после масштабирования под окно и до отрисовки этого "
                           "меню. Интерфейс игры тоже сглаживается. Чем выше качество, тем больше нагрузка на GPU.",
@@ -1125,6 +1119,8 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_OV_NO_UPSCALER] = "без апскейлера",
     [UI_MENU_OV_FMT_FSR] = "AMD FSR 1, резкость %d%%", [UI_MENU_OV_SCALE_NONE] = "нет (1:1)",
     [UI_MENU_OV_SCALE_BILINEAR] = "билинейное",
+    [UI_MENU_OV_SHOWN] = "На экране %.0f к/с (%s)",
+    [UI_MENU_OV_FG_PAUSED] = "Генерация на паузе: выше %d к/с",
     [UI_MENU_GAME_ERROR] = "Игра сообщает об ошибке: %s",
     [UI_MENU_NO_LOCAL_PLAY] = "Для локальной игры нужна беспроводная связь самой консоли.\nВместо неё работает LAN Play в домашней сети: удерживайте L + R и нажатый\nлевый стик 3 секунды, затем выберите LAN Play.",
     // Network
@@ -1368,6 +1364,7 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_PERF_LINE_FPS] = "%.0f fps",
     [UI_PERF_LINE_FPS_SHOWN] = "%.0f fps · 화면 %.0f fps",
     [UI_MENU_GRAPHICS] = "화질",
+    [UI_MENU_UPSCALING] = "업스케일링",
     [UI_MENU_OUTPUT_RES] = "렌더링 해상도",
     [UI_MENU_ULTRAWIDE] = "울트라와이드",
     [UI_MENU_ULTRAWIDE_DESC] = "21:9 또는 32:9 화면에 맞게 카메라의 가로 시야를 넓힙니다. 메뉴는 비율을 유지합니다. "
@@ -1423,11 +1420,6 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_FOV_DESC] = "카메라가 보여 주는 세계의 범위로, 게임 기본값에 대한 백분율입니다. 게임 버전 1.4.3 전용입니다.",
     [UI_MENU_SHARPNESS] = "FSR 선명도",
     [UI_MENU_SHARPNESS_DESC] = "FSR 확대 후의 선명화입니다. 0이면 꺼집니다.",
-    [UI_MENU_FRAME_GEN] = "프레임 속도 (프레임 생성)",
-    [UI_MENU_FRAME_GEN_DESC] = "게임 자체는 60fps로 실행됩니다. 그 이상은 게임 프레임 사이에 새 프레임을 만들어 화면 주사율까지 "
-                               "표시합니다. 움직임이 더 부드러워지지만 조작 반응이 약 한 프레임 늦어지고, 빠르게 움직이는 가장자리가 "
-                               "조금 어른거릴 수 있습니다. 실험적 기능입니다.",
-    [UI_MENU_FRAME_GEN_AUTO] = "자동",
     [UI_MENU_SMAA] = "안티앨리어싱 (SMAA)",
     [UI_MENU_SMAA_DESC] = "창 크기에 맞춰 확대한 뒤, 이 메뉴를 그리기 전에 최종 화면의 계단 현상을 줄입니다. "
                           "HUD에도 적용됩니다. 품질이 높을수록 GPU 시간이 더 듭니다.",
@@ -1751,6 +1743,8 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_OV_NO_UPSCALER] = "업스케일러 없음",
     [UI_MENU_OV_FMT_FSR] = "AMD FSR 1, 선명도 %d%%", [UI_MENU_OV_SCALE_NONE] = "없음 (1:1)",
     [UI_MENU_OV_SCALE_BILINEAR] = "바이리니어",
+    [UI_MENU_OV_SHOWN] = "화면 %.0f fps (%s)",
+    [UI_MENU_OV_FG_PAUSED] = "프레임 생성 일시 중지: %d fps 초과",
     [UI_MENU_GAME_ERROR] = "게임 오류: %s",
     [UI_MENU_NO_LOCAL_PLAY] = "로컬 플레이에는 본체의 무선 통신이 필요합니다.\n대신 가정 네트워크에서 LAN Play를 쓸 수 있습니다. L + R과 왼쪽 스틱을\n3초 동안 누른 다음 LAN Play를 선택하세요.",
     // Network
@@ -2026,12 +2020,7 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
     [UI_MENU_FOV] = "Champ de vision",
     [UI_MENU_SHARPNESS] = "Netteté FSR",
     [UI_MENU_SHARPNESS_DESC] = "Netteté ajoutée après la mise à l'échelle FSR ; 0 la désactive.",
-    [UI_MENU_FRAME_GEN] = "Images par seconde (génération d'images)",
-    [UI_MENU_FRAME_GEN_DESC] = "Le jeu lui-même tourne à 60. Au-dessus, des images sont créées entre les siennes, "
-                               "jusqu'à la fréquence de votre écran : le mouvement est plus fluide, mais les commandes "
-                               "répondent environ une image plus tard et les contours rapides peuvent scintiller un "
-                               "peu. Expérimental.",
-    [UI_MENU_FRAME_GEN_AUTO] = "Automatique",
+    [UI_MENU_FRAME_GEN] = "Génération d'images",
     [UI_MENU_SMAA] = "Anticrénelage (SMAA)",
     [UI_MENU_SMAA_DESC] = "Adoucit les contours en escalier sur l'image finale, après sa mise à l'échelle et avant le "
                           "dessin de ce menu. L'interface du jeu est adoucie aussi. Une qualité plus haute charge plus "
@@ -2531,12 +2520,7 @@ static const char *const text_de[UI_TEXT_COUNT] = {
     [UI_MENU_FOV] = "Sichtfeld",
     [UI_MENU_SHARPNESS] = "FSR-Schärfe",
     [UI_MENU_SHARPNESS_DESC] = "Nachschärfen nach der FSR-Skalierung; 0 schaltet es aus.",
-    [UI_MENU_FRAME_GEN] = "Bildrate (Bildgenerierung)",
-    [UI_MENU_FRAME_GEN_DESC] = "Das Spiel selbst läuft mit 60. Darüber werden Bilder zwischen seinen eigenen erzeugt, "
-                               "bis zur Bildwiederholrate deines Bildschirms: Bewegungen wirken flüssiger, aber die "
-                               "Steuerung reagiert etwa ein Bild später und schnelle Kanten können leicht flimmern. "
-                               "Experimentell.",
-    [UI_MENU_FRAME_GEN_AUTO] = "Automatisch",
+    [UI_MENU_FRAME_GEN] = "Bildgenerierung",
     [UI_MENU_SMAA] = "Kantenglättung (SMAA)",
     [UI_MENU_SMAA_DESC] = "Glättet Treppenstufen im fertigen Bild, nach dem Skalieren und bevor dieses Menü gezeichnet "
                           "wird. Das HUD wird mit geglättet. Höhere Qualität kostet mehr GPU-Zeit.",
@@ -2995,12 +2979,7 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_FOV] = "Campo de visión",
     [UI_MENU_SHARPNESS] = "Nitidez de FSR",
     [UI_MENU_SHARPNESS_DESC] = "Nitidez añadida tras el escalado FSR; 0 la desactiva.",
-    [UI_MENU_FRAME_GEN] = "Fotogramas por segundo (generación)",
-    [UI_MENU_FRAME_GEN_DESC] = "El juego funciona a 60. Por encima, se crean imágenes entre las suyas hasta la "
-                               "frecuencia de tu pantalla: el movimiento es más fluido, pero los controles responden "
-                               "más o menos un fotograma más tarde y los bordes rápidos pueden vibrar un poco. "
-                               "Experimental.",
-    [UI_MENU_FRAME_GEN_AUTO] = "Automática",
+    [UI_MENU_FRAME_GEN] = "Generación de fotogramas",
     [UI_MENU_SMAA] = "Antialiasing (SMAA)",
     [UI_MENU_SMAA_DESC] = "Suaviza los dientes de sierra en la imagen final, después de escalarla y antes de dibujar "
                           "este menú. La interfaz del juego también se suaviza. Más calidad exige más GPU.",
@@ -3460,11 +3439,7 @@ static const char *const text_it[UI_TEXT_COUNT] = {
     [UI_MENU_FOV] = "Campo visivo",
     [UI_MENU_SHARPNESS] = "Nitidezza FSR",
     [UI_MENU_SHARPNESS_DESC] = "Nitidezza aggiunta dopo il ridimensionamento FSR; 0 la disattiva.",
-    [UI_MENU_FRAME_GEN] = "Fotogrammi al secondo (generazione)",
-    [UI_MENU_FRAME_GEN_DESC] = "Il gioco gira a 60. Oltre, vengono create immagini tra le sue, fino alla frequenza del "
-                               "tuo schermo: il movimento è più fluido, ma i comandi rispondono circa un fotogramma "
-                               "dopo e i bordi veloci possono tremolare un po'. Sperimentale.",
-    [UI_MENU_FRAME_GEN_AUTO] = "Automatica",
+    [UI_MENU_FRAME_GEN] = "Generazione di fotogrammi",
     [UI_MENU_SMAA] = "Antialiasing (SMAA)",
     [UI_MENU_SMAA_DESC] = "Ammorbidisce le scalettature nell'immagine finale, dopo il ridimensionamento e prima di "
                           "disegnare questo menu. Anche l'interfaccia del gioco viene ammorbidita. Una qualità "
@@ -3915,11 +3890,7 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
     [UI_MENU_FOV] = "Campo de visão",
     [UI_MENU_SHARPNESS] = "Nitidez do FSR",
     [UI_MENU_SHARPNESS_DESC] = "Nitidez aplicada depois do FSR; 0 desliga.",
-    [UI_MENU_FRAME_GEN] = "Quadros por segundo (geração de quadros)",
-    [UI_MENU_FRAME_GEN_DESC] = "O jogo roda a 60. Acima disso, imagens são criadas entre as dele, até a taxa da sua "
-                               "tela: o movimento fica mais fluido, mas os controles respondem cerca de um quadro "
-                               "depois e bordas rápidas podem tremer um pouco. Experimental.",
-    [UI_MENU_FRAME_GEN_AUTO] = "Automática",
+    [UI_MENU_FRAME_GEN] = "Geração de quadros",
     [UI_MENU_SMAA] = "Antisserrilhado (SMAA)",
     [UI_MENU_SMAA_DESC] = "Suaviza o serrilhado na imagem final, depois de ampliada e antes de desenhar este menu. A "
                           "interface do jogo também é suavizada. Mais qualidade exige mais GPU.",
@@ -4359,11 +4330,7 @@ static const char *const text_ja[UI_TEXT_COUNT] = {
     [UI_MENU_FOV] = "視野",
     [UI_MENU_SHARPNESS] = "FSR シャープネス",
     [UI_MENU_SHARPNESS_DESC] = "FSRでの拡大後に輪郭を強調します。0でオフになります。",
-    [UI_MENU_FRAME_GEN] = "フレームレート（フレーム生成）",
-    [UI_MENU_FRAME_GEN_DESC] = "ゲーム自体は60で動きます。それより上では、画面のリフレッシュレートまで間の映像を作り"
-                               "ます。動きはなめらかになりますが、操作の反応が約1フレーム遅れ、速く動く輪郭が少しちら"
-                               "つくことがあります。試験的な機能です。",
-    [UI_MENU_FRAME_GEN_AUTO] = "自動",
+    [UI_MENU_FRAME_GEN] = "フレーム生成",
     [UI_MENU_SMAA] = "アンチエイリアス（SMAA）",
     [UI_MENU_SMAA_DESC] = "拡大後、このメニューを描く前の映像で、ギザギザの輪郭をなめらかにします。ゲームの画面表示もな"
                           "めらかになります。品質を上げるとGPUの負荷が増えます。",
@@ -4805,10 +4772,7 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_MENU_FOV] = "视野",
     [UI_MENU_SHARPNESS] = "FSR 锐化",
     [UI_MENU_SHARPNESS_DESC] = "FSR缩放后的锐化；0为关闭。",
-    [UI_MENU_FRAME_GEN] = "帧率（帧生成）",
-    [UI_MENU_FRAME_GEN_DESC] = "游戏本身以60运行。更高时会在原有画面之间生成画面，最高可达屏幕刷新率：动作更流畅，但"
-                               "操作响应约晚一帧，快速移动的边缘可能略有闪烁。实验性功能。",
-    [UI_MENU_FRAME_GEN_AUTO] = "自动",
+    [UI_MENU_FRAME_GEN] = "帧生成",
     [UI_MENU_SMAA] = "抗锯齿（SMAA）",
     [UI_MENU_SMAA_DESC] = "在画面缩放之后、绘制本菜单之前，平滑最终画面的锯齿。游戏界面也会被平滑。质量越高越占用GPU。",
     [UI_MENU_SMAA_LOW] = "低",

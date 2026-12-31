@@ -26,10 +26,6 @@ typedef struct VkCtx {
     VkQueue gfx_queue;                      // graphics + present
     VkQueue xfer_queue;                     // equals gfx_queue when xfer_shared
     int xfer_shared;                        // 1: no separate queue; serialise with gfx_queue
-    // A compute family's queue that can present, for frame_gen = auto (vk_fgauto.cpp): on gfx_queue a present waits behind
-    // the game's next frame. UINT32_MAX and NULL when the GPU has none.
-    uint32_t present_family;
-    VkQueue present_queue;
     VmaAllocator vma;
     VkSemaphore timeline;                   // one timeline semaphore; values are issued by vk_sync.c
     VkDebugUtilsMessengerEXT messenger;
@@ -145,14 +141,14 @@ void vk_fsr_release(void);   // before the device goes away
 // swapchain image dst, which is in TRANSFER_DST and holds the scaled picture, and leaves it there; 0 = nothing recorded.
 int vk_smaa_record(VkCommandBuffer cb, VkImage dst, const int to[4]);
 void vk_smaa_release(void);   // before the device goes away
-// Frame generation (vk_framegen.c, TOTK_FRAME_GEN = 2x), called by the present thread. vk_fg_record: before the game's
-// frame is presented, copies the crop of src (the window texture, in GENERAL, fmt its format, w x h) into its history and,
+// Frame generation (vk_framegen.c, TOTK_FRAME_GEN = 2x, fsr3 or fsr4), called by the present thread. vk_fg_record: before
+// the game's frame is presented, copies the crop of src (the window texture, in GENERAL, fmt its format, w x h) into its history and,
 // when the frame before is there, makes the frame between them; returns 1 when a made frame exists (then the caller
 // calls vk_fg_show in place of the blit), 0 for the plain present (off, no history, a hitch, a failure). The game's
 // texture is read only by the command buffer it submits. vk_fg_show: presents the made frame, then the game's, whose
 // flip waits half a frame interval, or until pending() says another job is waiting; frame (0: none) goes to
-// vk_thumbs_frame for the game's frame.
-int vk_fg_record(VkImage src, VkFormat fmt, int w, int h, const int crop[4]);
+// vk_thumbs_frame for the game's frame. vk_fg_record's frame is the number its inputs are known by (vk_frame_inputs.h).
+int vk_fg_record(VkImage src, VkFormat fmt, int w, int h, const int crop[4], uint64_t frame);
 void vk_fg_show(int (*pending)(void), uint64_t frame);
 // Lifetime generated presents; active, if requested: 0 when generation is off or made no frame lately, else what makes
 // them: 2 the built-in 2x, 3 or 4 that version of AMD's FSR.
@@ -182,13 +178,6 @@ void vk_hdr_ui_compose(VkCommandBuffer cb, VkImageView dst_view, VkFormat fmt, u
 void vk_hdr_to_srgb8(const uint8_t *in, uint8_t *out, size_t px, int a2r);
 void vk_hdr_release(void);   // before the device goes away
 void vk_present_flip(void);
-// Pictures presented ahead (vk_fgauto.cpp): submits the blit of a w x h picture without presenting the ones before it.
-// made: not the game's own (no thumbnail or capture of it); first: the menu overlay is laid out anew (a set's next
-// pictures show the same). Returns its ticket for vk_present_flip_to, which presents up to it; 0: no blit went out.
-uint64_t vk_present_ahead(VkImage src, VkFormat fmt, int w, int h, int made, int first);
-void vk_present_flip_to(uint64_t ticket);
-int vk_present_spare(void);      // how many pictures can wait at once without blocking
-void vk_wait_until(uint64_t at); // vk_backend.c: sleeps until kern_now_ns() reaches at
 // TOTK_FLIGHT thumbnails (GfxBackend.thumbs_enable, thumbs_read; flight.c): the present thread blits every presented
 // frame into a host-visible ring of n thumbnails.
 void vk_thumbs_enable(int n);            // before the first present; n slots of FLIGHT_THUMB_W x FLIGHT_THUMB_H
@@ -310,6 +299,10 @@ void vk_mem_pick(VkMemSpan *sp);
 void vk_mem_gpu_wrote(const VkMemSpan *sp, uint64_t size);
 // Uniform blocks as of the submit call (vk_usnap.c): vk_exec_record copies the uniform ranges a submission binds before
 // it records, ubo bindings take the copy (0: not copied, bind memory), GPU writes of the replay drop the copies they touch.
+// vk_usnap_keep_cpu_copy: from the next submission on, the copy also stays in memory the CPU reads fast. vk_usnap_cpu_bytes
+// gives that copy of what vk_usnap_bytes returned, or mapped itself when there is none.
+void vk_usnap_keep_cpu_copy(int on);
+const void *vk_usnap_cpu_bytes(const void *mapped, uint64_t n);
 void vk_usnap_begin(const uint64_t *handles, int n, uint64_t fence);
 void vk_usnap_end(uint64_t fence);
 int vk_usnap_find(uint64_t addr, uint64_t n, uint64_t align, VkDescriptorBufferInfo *out);
@@ -692,6 +685,8 @@ void vk_dump_request(void);
 void vk_dump_request_bc(void);   // TOTK_DUMP=bcview: a pass into a BC block view starts the dump
 void vk_dump_request_in(unsigned ahead);   // TOTK_DUMP=probe: the dump goes to the frame `ahead` frames from now
 VkFormat vk_vertex_format(int nvn_format, int *type);     // attribute format (supported fallback), GFX_TYPE_* in *type
+uint32_t vk_pipeline_input_components(const GfxShader *vs, uint32_t l);   // mask of the components the shader reads of the
+                                                          // attribute at Location l; replay thread
 PFN_vkCmdPushDescriptorSetKHR vk_pipeline_push_fn(void);  // after the first vk_pipeline_* call
 // Descriptor update templates (after the first vk_pipeline_* call): NULL when templates are off (TOTK_DESC_TEMPLATE=0,
 // a device below Vulkan 1.1) or, for the push variant, vkCmdPushDescriptorSetWithTemplateKHR is missing.

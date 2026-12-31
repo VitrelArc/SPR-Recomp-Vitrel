@@ -52,7 +52,6 @@ void vk_queue_lock(void);
 void vk_queue_unlock(void);
 int res_sizes(unsigned out[2], unsigned scene[2]);
 double frame_step_limit_hz(void);
-int vk_fgauto_shown(void);   // vk_fgauto.h: pictures shown for the last game frame
 int frame_step_realtime(void);
 int raiders_tick_active(void);
 int raiders_scene_full(void);   // host.h
@@ -769,24 +768,6 @@ static void row_fps_limit() {
                     rt_game_version ? UI_MENU_FPS_LIMIT_DESC : UI_MENU_DKB_FPS_LIMIT_DESC, cur);
 }
 
-// The frame rate shown, through frame generation (vk_fgauto.cpp): off is the game's own 60 in Raiders, and what is above
-// it is made, never drawn by the game. Rates past the screen's own are left out, but for the one set; 2x
-// (vk_framegen.c) is for the file and shows only when it is set there.
-static void row_frame_gen() {
-    static const char *const more[] = {"120", "144", "240", "auto", "2x"};
-    const char *const shown[] = {"120 FPS", "144 FPS", "240 FPS", menu_text(UI_MENU_FRAME_GEN_AUTO), "2x"};
-    const char *vals[6] = {"off"}, *names[6] = {raiders() ? "60 FPS" : menu_text(UI_MENU_OFF)};
-    const char *now = cfg_value("TOTK_FRAME_GEN");
-    int n = 1, cur = 0;
-    for (int i = 0; i < 5; i++) {
-        const bool set = !strcmp(now, more[i]);
-        if (!set && (i == 4 || atoi(more[i]) > gfx_window_refresh_hz() + 1)) continue;
-        if (set) cur = n;
-        vals[n] = more[i], names[n++] = shown[i];
-    }
-    opt_choice_list("TOTK_FRAME_GEN", UI_MENU_FRAME_GEN, vals, names, n, UI_MENU_FRAME_GEN_DESC, cur);
-}
-
 // The menu's name of a TOTK_VK_PRESENT mode (gfx_window_present_mode); NULL for another.
 static const char *present_name(const char *mode) {
     static const struct { const char *mode; UiTextId name; } names[] = {
@@ -910,7 +891,6 @@ static void tab_screen(float scale) {
 
 static void tab_game(float scale) {
     opt_begin("##game", scale);
-    row_frame_gen();
     if (!raiders()) {   // the frame limit and the clock follow Bananza's timing patch
         row_fps_limit();
         opt_toggle("TOTK_REALTIME", UI_MENU_REALTIME,
@@ -1311,8 +1291,8 @@ static void header_raiders(float scale, const char *version) {
     ImGui::Dummy(ImVec2(w, hh));
 }
 
-static const UiTextId kTabNames[TAB_COUNT] = {UI_MENU_TAB_SCREEN, UI_MENU_TAB_GAME, UI_MENU_TAB_SOUND,
-                                              UI_MENU_TAB_CONTROLS, UI_MENU_TAB_MENU, UI_MENU_TAB_ADVANCED,
+static const UiTextId kTabNames[TAB_COUNT] = {UI_MENU_TAB_SCREEN, UI_MENU_TAB_SCALING, UI_MENU_TAB_GAME, UI_MENU_TAB_SOUND,
+                                              UI_MENU_TAB_CONTROLS, UI_MENU_TAB_MENU, UI_MENU_TAB_CHEATS, UI_MENU_TAB_ADVANCED,
                                               UI_MENU_TAB_NETWORK};
 static int g_tab;               // the tab shown
 static int g_tab_request = -1;  // select this tab at the next layout; -1 none
@@ -1381,6 +1361,7 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
             opt_reserve_bottom(bottom);
             switch (k) {
             case TAB_SCREEN: tab_screen(scale); break;
+            case TAB_SCALING: tab_scaling(scale); break;
             case TAB_GAME: tab_game(scale); break;
             case TAB_SOUND: tab_sound(scale); break;
             case TAB_CONTROLS: tab_controls(scale); break;
@@ -1468,22 +1449,6 @@ static void perf_tick(const MenuTarget *t) {
         }
         g_perf_mode = m;
     }
-    if (g_perf_mode != 1) return;
-    uint64_t d = now - g_perf_last_ns;
-    if (!g_perf_last_ns || d > 2000000000ull) {   // first frame, or a stall the window should not average in
-        g_perf_win_ns = g_perf_max_ns = 0;
-        g_perf_frames = 0;
-    } else {
-        g_perf_win_ns += d;
-        g_perf_frames += vk_fgauto_shown();   // the pictures frame generation made are shown too
-        if (d > g_perf_max_ns) g_perf_max_ns = d;
-        if (g_perf_win_ns >= 500000000ull) {
-            snprintf(g_perf_text, sizeof g_perf_text, menu_text(UI_PERF_LINE_FPS), g_perf_frames * 1e9 / g_perf_win_ns);
-            g_perf_win_ns = g_perf_max_ns = 0;
-            g_perf_frames = 0;
-        }
-    }
-    g_perf_last_ns = now;
 }
 
 // The panel keeps its width while the numbers change: every column is as wide as the widest text it can show, measured
@@ -1608,12 +1573,15 @@ static void perf_full_draw(const MenuTarget *t, float scale, const PerfStats &s)
         perf_cell(UI_MENU_OV_GAME_GB, perf_gb(s.ram_game_mb));
         ImGui::TableNextColumn();   // the frame row: no label, the rate in its place
         char b[64];
-        snprintf(b, sizeof b, menu_text(UI_MENU_OV_FPS), s.fps * vk_fgauto_shown());
+        snprintf(b, sizeof b, menu_text(UI_MENU_OV_FPS), s.fps);
         ImGui::TextColored(fps_c, "%s", b);
         perf_cell(UI_MENU_OV_FRAME_MS, s.frame_ms_avg);
         perf_cell(UI_MENU_OV_MAX_MS, s.frame_ms_max);
         ImGui::EndTable();
     }
+    if (s.fg_on) ImGui::TextColored(fps_c, menu_text(UI_MENU_OV_SHOWN), s.shown_fps,
+                                    menu_text(s.fg_on == 4 ? UI_MENU_FRAME_GEN_FSR4 : s.fg_on == 3 ? UI_MENU_FRAME_GEN_FSR3 : UI_MENU_FRAME_GEN_2X));
+    else if (s.fg_paused) ImGui::TextColored(fps_c, menu_text(UI_MENU_OV_FG_PAUSED), s.fg_paused);
     float top = s.frame_ms_max > 50 ? s.frame_ms_max : 50;
     // as wide as the panel the tables size; the plot does not count toward that width, so the panel can still shrink
     ImGuiWindow *win = ImGui::GetCurrentWindow();

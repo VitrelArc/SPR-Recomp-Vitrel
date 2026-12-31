@@ -727,6 +727,7 @@ void vk_exec_image_gone(VkImage image) {
     vk_exec_image_written(image);
     vk_exec_bc_gone(image);
     vk_dlss_image_gone(image);
+    vk_frame_inputs_image_gone(image);
     if (!views_by_image.klen) return;
     for (ViewNode *n = nvn_hm_del(&views_by_image, &image), *next; n; n = next) {
         next = n->next;
@@ -3539,6 +3540,7 @@ static int prepare_draw_impl(VkExec *ex, int prim, int32_t count, int restart) {
         B.st = s, B.st_valid = 1;
     }
     if (ex->depth.image && vk_dlss_wanted()) vk_dlss_scene_draw(ex);   // before the jitter in record_fixed
+    if (vk_frame_inputs_on && ex->depth.image) vk_frame_inputs_draw(ex);
     record_fixed(ex);
     repeat_stats(ex, info);
     DP_MARK(DP_STATE);
@@ -3720,6 +3722,10 @@ static void op_draw_idx(VkExec *ex, const p_draw_idx *d) {
     vkCmdDrawIndexed(ex->cb, (uint32_t)d->count, d->instances > 0 ? (uint32_t)d->instances : 1, 0, d->base_vertex,
                      (uint32_t)d->base_instance);
     ex->recorded++;
+    if (vk_frame_inputs_on && ex->depth.image && d->itype != NVN_INDEX_TYPE_UNSIGNED_BYTE)
+        vk_frame_inputs_object(ex, &B.st, &(VkVertexSource){B.vb, B.vo, B.vsz, sp.buffer, sp.offset,
+                               d->itype == NVN_INDEX_TYPE_UNSIGNED_SHORT ? VK_INDEX_TYPE_UINT16 : VK_INDEX_TYPE_UINT32, d->ibuf,
+                               (uint32_t)d->count, d->instances > 0 ? (uint32_t)d->instances : 1, d->base_vertex});
     note_work(ex, 0, (uint64_t)d->count * (uint64_t)(d->instances > 0 ? d->instances : 1));
 }
 
@@ -4200,6 +4206,9 @@ static void op_update_ub(VkExec *ex, const p_update_ub *u) {
         if (rt_trace & RT_TRACE_PERF) ubw_note(ex, 1, 0);
         return;
     }
+    VkMemSpan sp;
+    if (!vk_mem_resolve(u->dst, u->size, &sp)) return warn_once(W_UB, "UpdateUniformBuffer to %#llx is not backed: dropped", (unsigned long long)u->dst);
+    cb_res(ex);
     ub_count(0, u);
     if (rt_trace & RT_TRACE_PERF) {
         int why = !ub_defer_on() ? VK_USNAP_OFF : u->size > UBS_MAX ? UBW_BIG
@@ -4466,4 +4475,34 @@ void vk_exec_op_draw(VkExec *ex, uint32_t op, const void *payload) {
     uint64_t inside = after >= before ? after - before : 0;   // prepare_draw's sections (a window may have reset them)
     DP.ticks[DP_OPS] += total > inside ? total - inside : 0;
     DP.ops++;
+}
+
+// ubo_info's choice for cbuf slot 3.. of stage st, after bind_resources built (or kept) the draw's sets: a shadow copy
+// of this submission's inline updates, the submit call's snapshot, a transient copy of an unaligned host range, or the
+// backing itself. Only reads: no copy is made, nothing is counted (vk_usnap_find counts a hit).
+const void *vk_exec_ubo_bytes(const VkExec *ex, int st, int slot, uint32_t read, uint64_t *n, int *src) {
+    *n = 0, *src = VK_EXEC_UB_ZERO;
+    if (slot < 3 || slot - 3 >= 18 || slot == 17) return NULL;
+    if (!__atomic_load_n(&LIM.ubo_max, __ATOMIC_ACQUIRE)) limits_init();
+    const p_bind_buf *b = &ex->ubo[st][slot - 3];
+    uint64_t max = LIM.ubo_max, align = LIM.ubo_align, un = b->size < max ? b->size : max;
+    if (read && read < un) un = read;
+    if (!b->size || !b->addr) return NULL;
+    for (int i = 0; i < UBS_N; i++)
+        if (UBS[i].fence == ex->fence && UBS[i].addr == b->addr && UBS[i].n == un && UBS[i].cpu &&
+            UBS[i].upto == UPD.n && UBS[i].cb == ex->cb)
+            return *n = un, *src = VK_EXEC_UB_SHADOW, UBS[i].cpu;
+    uint64_t sn = b->size < max ? b->size : max;
+    VkDescriptorBufferInfo bi;
+    if (vk_usnap_find(b->addr, sn, align, &bi)) {
+        const void *p = vk_usnap_bytes(b->addr, sn);
+        if (p) return *n = sn, *src = VK_EXEC_UB_SNAP, p;
+    }
+    VkMemSpan sp;
+    if (!vk_mem_resolve(b->addr, 1, &sp)) return NULL;
+    uint64_t bn = b->size < sp.avail ? b->size : sp.avail;
+    if (bn > max) bn = max;
+    if (sp.alloc) return *n = bn, *src = sp.offset % align ? VK_EXEC_UB_ZERO : VK_EXEC_UB_DEVICE, NULL;
+    *n = bn, *src = sp.offset % align ? VK_EXEC_UB_COPY : VK_EXEC_UB_DIRECT;
+    return (const void *)(uintptr_t)b->addr;
 }
