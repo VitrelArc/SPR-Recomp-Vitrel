@@ -443,10 +443,17 @@ void vk_frame_inputs_draw(const VkExec *ex) {
 
 // Everything that is tested against the scene's depth moves with it, light volumes and particles included. The passes over
 // the whole screen that test nothing, the tone mapping above all, read the moved picture and stay.
+//
+// The draws before the frame's first camera are moved too. The effects have camera blocks of their own, so
+// vk_frame_inputs_draw notes nothing at them, and at some views the game draws ink splashes first in the depth pass. Left
+// in place there and moved in the color pass, they failed its depth test (EQUAL) and stayed as black as the cleared
+// target. vk_upscale_jitter knows the depth it last worked with and gives one offset all frame.
 void vk_frame_inputs_jitter(const VkExec *ex, const VkPipeState *s, float j[2]) {
     j[0] = j[1] = 0;
-    if ((scene.jit[0] == 0 && scene.jit[1] == 0) || ex->depth.image != scene.z.image || !s->ds.dt || scene.frame != this_frame()) return;
-    j[0] = scene.jit[0], j[1] = scene.jit[1];
+    if (!s->ds.dt) return;
+    const uint64_t frame = this_frame();
+    if (scene.frame != frame) vk_upscale_jitter(frame, ex->depth.image, ex->depth.width, ex->depth.height, j);
+    else if (ex->depth.image == scene.z.image) j[0] = scene.jit[0], j[1] = scene.jit[1];
 }
 
 void vk_frame_inputs_object(const VkExec *ex, const VkPipeState *s, const VkVertexSource *v) {
