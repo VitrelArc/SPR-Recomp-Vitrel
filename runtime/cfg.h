@@ -13,6 +13,8 @@ void cfg_init(void);
 // Not thread-safe: nothing else may call cfg_get meanwhile.
 int cfg_load(const char *path);
 
+// A value must fit on one line without control characters, even when it comes from a file name.
+int cfg_valid_value(const char *value);
 // Live settings (the in-game menu). cfg_set stores value as the totk.ini value of name (TOTK_ prefixed), marks it for
 // cfg_save and bumps cfg_version. cfg_get returns it unless the environment sets name. Any thread.
 void cfg_set(const char *name, const char *value);

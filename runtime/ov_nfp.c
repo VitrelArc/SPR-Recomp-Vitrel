@@ -76,22 +76,19 @@ static const char *chosen(void) {
 
 // Reads the dump `name` into tag; 0 with a log line when it is not an amiibo's.
 static int load(const char *name) {
-    char path[PLAT_PATH_MAX * 3];
-    if (strpbrk(name, "/\\:") || !ov_amiibo_dir(path, sizeof path) ||
-        strlen(path) + strlen(name) + 2 > sizeof path) {
+    char dir[PLAT_PATH_MAX * 3];
+    if (strpbrk(name, "/\\:") || !ov_amiibo_dir(dir, sizeof dir)) {
         rt_log("nfp: \"%s\" is not a file name of the amiibo folder", name);
         return 0;
     }
-    strcat(strcat(path, "/"), name);
     uint8_t d[DUMP_MAX + 1];
-    FILE *f = fopen(path, "rb");
-    size_t n = f ? fread(d, 1, sizeof d, f) : 0;
-    if (f) fclose(f);
+    int64_t got = plat_read_plain(dir, name, d, sizeof d);
+    size_t n = got < 0 ? 0 : (size_t)got;
     // The UID's two check bytes (ISO 14443-3), the capability container every amiibo has, and an NTAG tag type.
     static const uint8_t cc[4] = {0xF1, 0x10, 0xFF, 0xEE};
     if (n < DUMP_MIN || n > DUMP_MAX || (0x88 ^ d[0] ^ d[1] ^ d[2]) != d[3] || (d[4] ^ d[5] ^ d[6] ^ d[7]) != d[8] ||
         memcmp(d + 12, cc, sizeof cc) || d[MODEL_OFFSET + 7] != 2) {
-        rt_log("nfp: \"%s\" is not an amiibo dump (%zu bytes%s)", name, n, f ? "" : ", not readable");
+        rt_log("nfp: \"%s\" is not an amiibo dump (%zu bytes%s)", name, n, got < 0 ? ", not readable" : "");
         return 0;
     }
     memcpy(tag, d, sizeof tag);

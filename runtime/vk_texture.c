@@ -462,10 +462,17 @@ static Tex *create_tex(const tex_t *t, const TexKey *k, int defer_init) {
         cube_bv = rt_knob("CUBE_BLOCK_VIEWS", vk_caps.amd ? "0" : "1");
         if (!cube_bv) rt_log("vk: cube-compatible BC textures have no block views (TOTK_CUBE_BLOCK_VIEWS=0)");
     }
-    // DKB_BC_STANDIN_2D=1: 2D BC images without block views, so their draws take the stand-in path as on AMD's Windows
-    // driver (a test of vk_exec.c bc_copy_back on other GPUs)
+    // DKB_BC_STANDIN_2D (default 0, 1 on AMD's Windows driver for RDNA 2 and older, vk_caps.amd_sc): 2D BC images have no
+    // block views, so their draws take the stand-in path (vk_exec.c bc_copy_back). On an RX 6650 XT (driver 26.12.1) the
+    // player's arms, legs and neck were missing in Splatoon Raiders, whose 128x128 BC4 opacity mask is drawn through block
+    // views, shapes stretched across the screen, and the device was lost with a "write invalid" fault while a scene
+    // loaded. With 1 the player reported none of it. The RDNA 3 and 4 driver draws the mask right with block views.
     static int standin_2d = -1;
-    if (standin_2d < 0) standin_2d = getenv("DKB_BC_STANDIN_2D") && atoi(getenv("DKB_BC_STANDIN_2D")) > 0;
+    if (standin_2d < 0) {
+        const char *e2 = getenv("DKB_BC_STANDIN_2D");
+        standin_2d = e2 && *e2 ? atoi(e2) > 0 : vk_caps.amd_sc;
+        if (standin_2d) rt_log("vk: 2D BC textures have no block views (DKB_BC_STANDIN_2D=1)");
+    }
     if (!ds && samples == 1 && f.vk == f.ideal && nvn_fmt_bpb(d->format, &bw, &bh) && bw == 4 && bh == 4 &&
         (type != VK_IMAGE_TYPE_3D || bv3d) && (cube_bv || !(flags & VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT)) &&
         !(standin_2d && type == VK_IMAGE_TYPE_2D)) {

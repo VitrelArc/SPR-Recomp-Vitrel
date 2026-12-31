@@ -1497,52 +1497,6 @@ int plat_open_folder(const char *path) {
     return 1;
 }
 
-// ---- programs run for their effect
-
-extern int posix_spawn_file_actions_addchdir_np(posix_spawn_file_actions_t *, const char *);
-static int start_program(const char *const *argv, const char *dir, char **env, short flags, pid_t *pid) {
-    posix_spawn_file_actions_t fa;
-    posix_spawnattr_t a;
-    posix_spawn_file_actions_init(&fa);
-    posix_spawnattr_init(&a);
-    posix_spawnattr_setflags(&a, flags);
-    int e = posix_spawn_file_actions_addchdir_np(&fa, dir);
-    if (!e) e = posix_spawn_file_actions_addopen(&fa, 0, "/dev/null", O_RDONLY, 0);
-    if (!e) e = posix_spawn_file_actions_addopen(&fa, 1, "/dev/null", O_WRONLY, 0);
-    if (!e) e = posix_spawn_file_actions_addopen(&fa, 2, "/dev/null", O_WRONLY, 0);
-    if (!e) e = posix_spawnp(pid, argv[0], &fa, &a, (char *const *)argv, env);
-    posix_spawnattr_destroy(&a);
-    posix_spawn_file_actions_destroy(&fa);
-    return !e;
-}
-
-int plat_run(const char *const *argv, const char *dir) {
-    pid_t pid;
-    int st, r;
-    if (!start_program(argv, dir, environ, 0, &pid)) return -1;
-    while ((r = waitpid(pid, &st, 0)) < 0 && errno == EINTR) {}
-    return r < 0 || !WIFEXITED(st) ? -1 : WEXITSTATUS(st);
-}
-
-int plat_launch(const char *const *argv, const char *dir, const char *name, const char *value) {
-    // A copy of the environment: setenv here could race getenv on other threads.
-    size_t n = 0, cap = strlen(name) + strlen(value) + 2;
-    while (environ[n]) n++;
-    char **env = calloc(n + 2, sizeof *env), *entry = malloc(cap);
-    pid_t pid;
-    int ok = env && entry;
-    if (ok) {
-        memcpy(env, environ, n * sizeof *env);
-        snprintf(entry, cap, "%s=%s", name, value);
-        env[n] = entry;
-        ok = start_program(argv, dir, env, POSIX_SPAWN_SETSID, &pid);
-    }
-    free(env);
-    free(entry);
-    if (ok) plat_thread_spawn(reap_main, (void *)(intptr_t)pid, "reap", 64 << 10);
-    return ok;
-}
-
 // ---- dynamic libraries
 
 void *plat_lib_open(const char *name) { return dlopen(name, RTLD_NOW | RTLD_LOCAL); }

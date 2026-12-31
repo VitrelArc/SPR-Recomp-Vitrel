@@ -48,7 +48,6 @@ extern "C" {
 #include "ui/menu.h"
 #include "ui/menu_toast.h"
 #include "ui_text.h"
-#include "updater.h"
 // host.h and vk.h pull in cpu.h, which is C only: the functions the menu needs from them, as declared there.
 void rt_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 uint64_t kern_now_ns(void);
@@ -104,7 +103,6 @@ static int change_open(int want) {
         g_open.store(open);
         g_reset.store(1);
         input_menu(open);
-        if (open) updater_menu_opened();
         rt_log("menu: %s", open ? "open" : "closed");
     }
     plat_mutex_unlock(&open_lock);
@@ -1021,7 +1019,7 @@ static void row_amiibo() {
         char dir[PLAT_PATH_MAX];
         if (ov_amiibo_dir(dir, sizeof dir))
             plat_file_list(dir, ".bin", [](const char *name, void *) -> int {
-                if (strlen(name) < sizeof files[0]) strcpy(files[n++], name);
+                if (strlen(name) < sizeof files[0] && cfg_valid_value(name)) strcpy(files[n++], name);
                 return n < MAX_DUMPS;
             }, nullptr);
     }
@@ -1064,29 +1062,8 @@ static void tab_controls(float scale) {
     binds_after_page();
 }
 
-// The updater's button, whose value says where it stands, and the switch of the look at start.
-static void row_update(void) {
-    UpdaterStatus u;
-    updater_status(&u);
-    char value[128];
-    switch (u.state) {
-    case UPDATER_CHECKING: snprintf(value, sizeof value, "%s", menu_text(UI_MENU_UPDATE_CHECKING)); break;
-    case UPDATER_CURRENT: snprintf(value, sizeof value, "%s", menu_text(UI_MENU_UPDATE_CURRENT)); break;
-    case UPDATER_AVAILABLE: snprintf(value, sizeof value, menu_text(UI_MENU_UPDATE_AVAILABLE), u.version); break;
-    case UPDATER_DOWNLOADING: snprintf(value, sizeof value, menu_text(UI_MENU_UPDATE_DOWNLOADING), u.percent); break;
-    case UPDATER_UNPACKING: snprintf(value, sizeof value, "%s", menu_text(UI_MENU_UPDATE_UNPACKING)); break;
-    case UPDATER_READY: snprintf(value, sizeof value, menu_text(UI_MENU_UPDATE_READY), u.version); break;
-    case UPDATER_FAILED: snprintf(value, sizeof value, "%s", menu_text(UI_MENU_UPDATE_FAILED)); break;
-    case UPDATER_IDLE: snprintf(value, sizeof value, "%s", menu_text(UI_MENU_UPDATE_IDLE)); break;
-    default: value[0] = 0; opt_disable_next(UI_MENU_UPDATE_OFF);
-    }
-    if (opt_button("##update", UI_MENU_UPDATE, UI_MENU_UPDATE_DESC, value) && updater_press()) gfx_window_request_close();
-    opt_toggle("TOTK_UPDATE_CHECK", UI_MENU_UPDATE_CHECK, UI_MENU_UPDATE_CHECK_DESC);
-}
-
 static void tab_menu(float scale) {
     opt_begin("##menu", scale);
-    if (raiders()) row_update();
     static const UiTextId langs[] = {   // in the order of cfg.c's MENU_LANG
         UI_MENU_MENU_LANG_AUTO, UI_MENU_LANGNAME_EN, UI_MENU_LANGNAME_FR, UI_MENU_LANGNAME_DE, UI_MENU_LANGNAME_ES,
         UI_MENU_LANGNAME_IT, UI_MENU_LANGNAME_PT_BR, UI_MENU_LANGNAME_RU, UI_MENU_LANGNAME_JA, UI_MENU_LANGNAME_KO,
@@ -1428,16 +1405,11 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
     ImGui::Begin("##menu", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
                                         ImGuiWindowFlags_NoSavedSettings);
     // the port version and the game update, right-aligned on the title line: what a bug report needs first
-    char version[160];
-    if (!strcmp(rt_game_target, "raiders")) {
-        int n = snprintf(version, sizeof version, "SPR Recomp %s, game %s", rt_port_version, rt_game_display);
-        UpdaterStatus u;
-        updater_status(&u);
-        if (n > 0 && n < (int)sizeof version && (u.state == UPDATER_AVAILABLE || u.state == UPDATER_READY))
-            snprintf(version + n, sizeof version - (size_t)n, "  (new: %s)", u.version);
-    } else {
+    char version[96];
+    if (!strcmp(rt_game_target, "raiders"))
+        snprintf(version, sizeof version, "SPR Recomp %s, game %s", rt_port_version, rt_game_display);
+    else
         snprintf(version, sizeof version, menu_text(UI_MENU_VERSION), rt_port_version, rt_game_display);
-    }
     if (g_theme == 2) {
         header_raiders(scale, version);
     } else if (g_theme == 1) {

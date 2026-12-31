@@ -812,7 +812,7 @@ static void overlay_init(void) {
 // ---- start
 // romfs-index.bin next to totk.exe, or TOTK_ROMFS_INDEX.
 static void index_path(char *out, size_t cap) {
-    const char *e = cfg_get("TOTK_ROMFS_INDEX");
+    const char *e = cfg_env("TOTK_ROMFS_INDEX");
     if (e && *e) {
         need(snprintf(out, cap, "%s", e) < (int)cap, "index path");
         return;

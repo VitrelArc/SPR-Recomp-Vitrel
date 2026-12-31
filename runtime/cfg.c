@@ -48,7 +48,7 @@ static const char *const known[] = {
     "REPLAY_CHECK", "RESOLVE_CHECK", "ROMFS", "ROMFS_INDEX", "ROMFS_MMAP", "ROMFS_MODS", "ROMFS_PATCHES",
     "AMIIBO", "ADAPTIVE_TRIGGERS", "ROMFS_PROOF_DIR", "ROMFS_VERIFY", "RUMBLE", "RUMBLE_CURVE", "RUMBLE_STRENGTH", "RUMBLE_TRIGGERS", "SHADER_CACHE",
     "SHADER_MEMO", "SHARED_FONTS", "SHARPNESS", "SIGNED_ZERO", "SHOTS", "SHOTS_DIR", "SHOTS_FULL", "SLEEP_SPIN_US", "SMAA", "SPEED_PROBE", "SPIN", "SPIN_HANDOFF_US", "SPLIT_DRAWS", "SPLIT_US", "STICK_DEADZONE", "SVC_SLOW", "SWITCH2", "SWKBD_ANSWER",
-    "SWKBD_TEST", "TEST_PAD", "TEST_PREPARE_SHADERS", "TEX_ALIAS", "TEX_HASH", "TEX_MEMO", "TEX_VRAM_PRESSURE", "TIMER_1MS", "REC_BATCH", "TRACE", "UBO_SNAPSHOT", "UPDATE_CHECK", "UPSCALER", "USNAP_HOST", "VK_DYN_A2C", "VEC_INDEX_FIX", "VERTEX_NARROW", "VERTEX_REPACK", "VK_DYN_VERTEX", "VK_NO_FLOAT64",
+    "SWKBD_TEST", "TEST_PAD", "TEST_PREPARE_SHADERS", "TEX_ALIAS", "TEX_HASH", "TEX_MEMO", "TEX_VRAM_PRESSURE", "TIMER_1MS", "REC_BATCH", "TRACE", "UBO_SNAPSHOT", "UPSCALER", "USNAP_HOST", "VK_DYN_A2C", "VEC_INDEX_FIX", "VERTEX_NARROW", "VERTEX_REPACK", "VK_DYN_VERTEX", "VK_NO_FLOAT64",
     "VK_PRESENT", "VK_RECORDER", "VK_SSBO_ALIGN", "VK_SUBGROUP", "VK_SUBGROUP_PIN", "VK_VALIDATION", "VOLUME", "VRAM_HEADROOM", "VS_OUTS",
     "UB_BATCH", "ULTRAWIDE", "HUD_POSITION", "WB_ASYNC", "WB_EXACT", "WB_FENCE_LIMIT", "WINDOW_MODE", "WINDOW_NOFOCUS", "WINDOW_POS", "WINDOW_SIZE", "XLATE", "XLATE_ID", "XLATE_PROCS", "ZSTD_CHECK", "ZSTD_NATIVE",
 };
@@ -401,8 +401,15 @@ int cfg_from_env(const char *name) { return env_of(name) != NULL; }
 
 const char *cfg_env(const char *name) { return env_of(name); }
 
+int cfg_valid_value(const char *value) {
+    if (!value) return 0;
+    for (const unsigned char *p = (const unsigned char *)value; *p; p++)
+        if (*p < 32 || *p == 127) return 0;
+    return 1;
+}
+
 void cfg_set(const char *name, const char *value) {
-    if (strncmp(name, PREFIX, PREFIX_LEN) || !value) return;
+    if (strncmp(name, PREFIX, PREFIX_LEN) || !cfg_valid_value(name) || !cfg_valid_value(value)) return;
     char key[64];
     snprintf(key, sizeof key, "%s", name + PREFIX_LEN);
     for (char *p = key; *p; p++) *p = (char)toupper((unsigned char)*p);
@@ -646,7 +653,14 @@ static void put_entry(Out *o, const CfgEntry *e, const char *eol) {
 int cfg_save_to(const char *path) {
     plat_mutex_lock(&set_lock);
     int n = n_entries, any = 0;
-    for (int i = 0; i < n; i++) any |= entries[i].dirty | entries[i].removed;
+    for (int i = 0; i < n; i++) {
+        if (entries[i].dirty && (!cfg_valid_value(entries[i].key) || !cfg_valid_value(entries[i].value))) {
+            __atomic_store_n(&save_ok, 0, __ATOMIC_RELEASE);
+            plat_mutex_unlock(&set_lock);
+            return 0;
+        }
+        any |= entries[i].dirty | entries[i].removed;
+    }
     if (!any) {
         __atomic_store_n(&save_ok, 1, __ATOMIC_RELEASE);
         plat_mutex_unlock(&set_lock);

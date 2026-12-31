@@ -267,34 +267,6 @@ class FormTest(unittest.TestCase):
         return path
 
 
-class UpdaterTest(unittest.TestCase):
-    def test_destination_comes_from_the_game(self):
-        """The game's own updater (runtime/updater.c) starts the setup with SPR_SETUP_DEST: the form holds that folder."""
-        from unittest import mock
-        try:
-            import tkinter
-            from installer import gui
-            tkinter.Tk().destroy()
-        except Exception as e:
-            self.skipTest(f'no window: {e}')
-        seen = []
-        real = gui.App
-
-        def app(*args, **kw):
-            seen.append(real(*args, **kw))
-            return seen[-1]
-
-        def loop(root, *_):
-            seen.append(seen[0].form().dest)
-            root.destroy()
-
-        folder = os.path.join('some', 'Jeux \u00e9t\u00e9')
-        with mock.patch.dict(os.environ, {'SPR_SETUP_DEST': folder.replace(os.sep, '/')}), \
-                mock.patch.object(gui, 'App', app), mock.patch.object(gui.tk.Tk, 'mainloop', loop):
-            gui.main(['--game', 'raiders', '--no-update-check'])
-        self.assertEqual(seen[1], folder)
-
-
 class CatalogTest(unittest.TestCase):
     def test_only_english(self):
         self.assertEqual(sorted(p.name for p in (ROOT / 'installer' / 'text').glob('*.json')), ['en.json'])

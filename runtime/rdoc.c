@@ -48,7 +48,7 @@ void rdoc_init(void) {
         if (*end != ',') break;
     }
     if (!n_targets) { rt_log("rdoc: TOTK_RDOC=%s has no frame numbers", e); return; }
-    const char *dll = cfg_get("TOTK_RDOC_DLL");
+    const char *dll = cfg_env("TOTK_RDOC_DLL");
 #ifdef _WIN32
     const char *def = "C:/Program Files/RenderDoc/renderdoc.dll";
 #else

@@ -1104,7 +1104,8 @@ static void ov_graphics_scale(Cpu *c) {
                 r = cfg_value("TOTK_RAIDERS_WIDE");
             }
             rt_log("oe: graphics scale %d reported to the game (raiders_res = %s: docked at most %s, handheld %s)", v, r,
-                   v == 0 ? "3840x2160" : v == 1 ? "2560x1440" : "1920x1080", v == 2 ? "1280x720" : "1920x1080");
+                   v == 0 ? "3840x2160" : v == 1 ? "2560x1440" : !strcmp(r, "900p") ? "1600x900" : !strcmp(r, "720p") ? "1280x720" : "1920x1080",
+                   v == 2 ? "1280x720" : "1920x1080");
         }
     }
     ret_x(c, (uint64_t)v);

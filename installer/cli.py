@@ -79,7 +79,7 @@ def main(argv=None):
     ap.add_argument('--dotnet', type=Path, help='portable .NET 10 dotnet executable, when building the translator')
     ap.add_argument('--jobs', type=int, default=6, help='Bananza worker limit (default 6)')
     ap.add_argument('--no-update-check', action='store_true',
-                    help='do not ask GitHub for a newer release (also SPR_NO_UPDATE_CHECK=1)')
+                    help='do not ask GitHub for a newer release (the default, SPR_NO_UPDATE_CHECK=0 asks)')
     args = ap.parse_args(argv)
 
     # Only for a person at a terminal: the window checks by itself, and its CLI subprocess and the tests are not a tty.

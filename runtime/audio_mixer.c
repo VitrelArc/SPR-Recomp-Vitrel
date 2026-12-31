@@ -17,6 +17,11 @@
 // stopped and while the device takes nothing (a stall), the render thread keeps real time on its own timer; what piled
 // up meanwhile is skipped on the SDL thread once the device resumes (more than QUEUE_SLACK_MS above the target plus the
 // device's request), as MacNativeGames' audio_mixer.c trims its ring after a device stall.
+// A device that takes two or more frames at a time leaves room for as many. They are not rendered in one go but spread
+// over the device's period, about as evenly as the DSP makes them: the game answers each frame of its own effects
+// (mix_aux) from a thread of its own and may keep a single frame in reserve, so a second frame right after the first
+// would play what the ring held 25 ms ago (static on part of the sound, in some runs only). Only what one request took
+// is spread: a queue that is shorter than that (the render thread was held up) is filled again without waiting.
 #include <math.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -47,6 +52,7 @@ typedef struct {
     float *delay, detector[6], compression[6], peak[6], minimum[6]; int position[6], delay_max, channels;
     AudioEffectDsp *dsp; unsigned type; uint8_t wire[160];
     float biquad_z[6][2], numerator[3], denominator[2]; uint8_t biquad_channels;
+    uint32_t aux_write;                            // mix_aux: the game's write cursor at the last frame
 } EffectState;
 typedef struct Mixer {
     float *buf; int nbuf, frame;
@@ -60,6 +66,9 @@ typedef struct Mixer {
     int target, period;                            // output target and device period, frames (output_open)
     uint64_t stall_ns;
     _Atomic uint64_t pulled_ns;                    // kern_now_ns of the device's last request, 0 before the first
+    uint64_t rendered_ns;                          // when the render thread was last told to go
+    uint64_t aux_late;                             // frames of the game's own effects read before the game wrote them
+    uint64_t noted_frames, noted[4];               // trouble_note
     _Atomic uint64_t flush_until; _Atomic unsigned stop_epoch; unsigned callback_epoch;
     EffectState *effect; int *effect_order; unsigned effect_reported;
     uint64_t *sink_address; uint32_t *sink_size, *sink_offset, *sink_old, *sink_written;
@@ -256,7 +265,15 @@ int64_t audio_mixer_pace_ns(AudioRenderer *r, uint64_t now) {
     uint64_t pulled = atomic_load_explicit(&m->pulled_ns, memory_order_acquire);
     if (!pulled || (now > pulled && now - pulled > m->stall_ns)) return -1;
     uint64_t have = atomic_load(&m->wr) - atomic_load_explicit(&m->rd, memory_order_acquire);
-    if (have < (uint64_t)m->target) return 0;
+    if (have < (uint64_t)m->target) {
+        uint64_t gap = (uint64_t)m->frame * 750000000ull / (uint64_t)m->rate, since = now - m->rendered_ns;
+        // A request leaves the queue one period below the target; the first frame after it goes out at once, the others
+        // wait. The target holds two requests, so the next one is covered. A shorter queue does not wait: with a small
+        // period the device could empty it meanwhile.
+        if (have >= (uint64_t)(m->target - m->period + m->frame) && since < gap) return (int64_t)(gap - since);
+        m->rendered_ns = now;
+        return 0;
+    }
     int64_t ns = (int64_t)((have - (uint64_t)m->target + 1) * 1000000000ull / (uint64_t)m->rate);
     return ns < 500000 ? 500000 : ns;   // until the device has taken it below the target
 }
@@ -275,6 +292,26 @@ static void output_push(Mixer *m, const float *out, int frames) {
     }
     atomic_store_explicit(&m->wr, wr + (uint64_t)frames, memory_order_release);
     if (!m->device_ok) atomic_store(&m->rd, wr + (uint64_t)frames);   // no device: the ring only keeps the latest frames
+}
+
+// What can be heard as a gap or static, every 10 s of output in which there was some.
+static void trouble_note(Mixer *m, int frames) {
+    static const uint64_t enough[4] = {1, 1, 1, 20};
+    m->noted_frames += (uint64_t)frames;
+    if (m->noted_frames < (uint64_t)m->rate * 10) return;
+    m->noted_frames = 0;
+    const uint64_t now[4] = {atomic_load(&m->underruns), atomic_load(&m->overruns), atomic_load(&m->skipped_frames), m->aux_late};
+    uint64_t d[4];
+    int any = 0;
+    for (int i = 0; i < 4; i++) {
+        d[i] = now[i] - m->noted[i];
+        any |= d[i] >= enough[i];
+        m->noted[i] = now[i];
+    }
+    if (any)
+        rt_log("audio: in the last 10 s: %llu gaps, %llu frames dropped, %llu samples skipped, %llu frames of the game's own "
+               "effects not ready in time", (unsigned long long)d[0], (unsigned long long)d[1], (unsigned long long)d[2],
+               (unsigned long long)d[3]);
 }
 
 // Level meter (TOTK_TRACE=audio): one line per 5 s of output, and the first nonzero frame.
@@ -629,6 +666,11 @@ static void mix_aux(AudioRenderer *r, int mix, const AudrenEffectIn *e) {
     uint8_t *send=ipc_guest(p.send_info,128+(uint64_t)p.capacity*4), *ret=ipc_guest(p.return_info,128+(uint64_t)p.capacity*4);
     uint32_t *sh=(uint32_t *)(send+64),*rh=(uint32_t *)(ret+64); int32_t *sd=(int32_t *)(send+128),*rd=(int32_t *)(ret+128);
     uint32_t wr=sh[1],read=rh[0],total=p.channels*(uint32_t)m->frame;
+    // The game's write cursor where we read: the ring is empty, or full when the game keeps all of it in reserve. Full, it
+    // has written since the last frame.
+    uint32_t written=((uint32_t *)ret)[1],*seen=&m->effect[e-r->effects].aux_write;
+    if(e->enabled && written==read && written==*seen)m->aux_late++;
+    *seen=written;
     for(unsigned c=0;c<p.channels;c++) {
         if(p.input[c]>=r->mixes[mix].buffer_count || p.output[c]>=r->mixes[mix].buffer_count)rt_fatal("auxiliary effect mix buffer");
         float *input=mixbuf(m,m->offset[mix]+p.input[c]),*output=mixbuf(m,m->offset[mix]+p.output[c]);
@@ -901,6 +943,7 @@ void audio_mixer_render(AudioRenderer *r, double seconds) {
     } else if (!sink && !circular) report_once(m, 5, "no device sink in use", r->param.sink_count);
     level_note(r, m, lr, frames);
     output_push(m, lr, frames);
+    trouble_note(m, frames);
 }
 
 // ---- IAudioDevice: one output device, stereo or 5.1 (output_channels)

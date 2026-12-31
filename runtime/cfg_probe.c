@@ -10,6 +10,7 @@
 #include "input.h"
 #include "input_map.h"
 #include "platform/platform.h"
+#include "sysinfo.h"
 
 static int fails;
 #define CHECK(c, what) do { if (!(c)) { fails++; fprintf(stderr, "FAIL cfg: %s\n", what); } } while (0)
@@ -49,6 +50,18 @@ int probe_cfg(void) {
         "lang =\r\n"
         "trace = a\r\n"
         "trace = b\r\n"
+        "xlate = from-file\r\n"
+        "TOTK_Rdoc_Dll = from-file\r\n"
+        "romfs_index = from-file\r\n"
+        "steam_bridge = from-file\r\n"
+        "eos_bridge = from-file\r\n"
+        "direct_bridge = from-file\r\n"
+        "DKB_XLATE = private-test-alias\r\n"
+        "amiibo = private-test.bin\r\n"
+        "gyro_bias = private-test-hash\r\n"
+        "lan_addr = private-test-address\r\n"
+        "input_record = private-test-path\r\n"
+        "profile_dir = private-test-folder\r\n"
         "no_such_setting = 1\r\n"
         "no equals sign\r\n"
         "last = no newline at the end";
@@ -65,6 +78,29 @@ int probe_cfg(void) {
     CHECK(cfg_get("TOTK_CLOTH_REALTIME") == NULL, "absent key is NULL");
     CHECK(cfg_get("TOTK_comment") == NULL, "comment is not a key");
     CHECK(EQ(cfg_get("TOTK_NO_SUCH_SETTING"), "1"), "unknown key is still readable");
+    const char *programs[] = {"XLATE", "RDOC_DLL", "ROMFS_INDEX", "STEAM_BRIDGE", "EOS_BRIDGE", "DIRECT_BRIDGE"};
+    for (size_t i = 0; i < sizeof programs / sizeof *programs; i++) {
+        char key[64], alias[64];
+        snprintf(key, sizeof key, "TOTK_%s", programs[i]);
+        snprintf(alias, sizeof alias, "DKB_%s", programs[i]);
+        plat_setenv(key, NULL);
+        plat_setenv(alias, NULL);
+        CHECK(!cfg_get(key), "the file cannot select a program or library");
+        cfg_set(key, "from-menu");
+        CHECK(!cfg_get(key), "live settings cannot select a program or library");
+        plat_setenv(key, "one");
+        CHECK(EQ(cfg_env(key), "one"), "TOTK_ selects the program");
+        plat_setenv(alias, "two");
+        CHECK(EQ(cfg_env(key), "two"), "DKB_ wins for programs too");
+        plat_setenv(key, NULL);
+        plat_setenv(alias, NULL);
+    }
+    char info[16384];
+    plat_setenv("DKB_XLATE", "private-test-program");
+    sysinfo_text(info, sizeof info);
+    CHECK(!strstr(info, "private-test") && strstr(info, "AMIIBO = (set)") && strstr(info, "TOTK_XLATE=(set)") &&
+          strstr(info, "TRACE = b"), "system info hides paths, controller identity and the LAN address");
+    plat_setenv("DKB_XLATE", NULL);
     plat_setenv("TOTK_FPS60", "1");
     CHECK(EQ(cfg_get("TOTK_FPS60"), "1"), "environment overrides the file");
     plat_setenv("TOTK_FPS60", NULL);
@@ -126,6 +162,13 @@ int probe_cfg(void) {
     cfg_set("TOTK_MOTION", "0");
     cfg_set("TOTK_RUMBLE_STRENGTH", "80");
     cfg_set("TOTK_VOLUME", "40");
+    cfg_set("TOTK_VOLUME", "1\r\nxlate = injected");
+    cfg_set("TOTK_AMIIBO\nvolume", "1");
+    cfg_set("TOTK_AMIIBO", "a\nb.bin");
+    cfg_set("TOTK_AMIIBO", "a\rb.bin");
+    cfg_set("TOTK_AMIIBO", "a\tb.bin");
+    cfg_set("TOTK_AMIIBO", "a\177b.bin");
+    CHECK(!cfg_is_set("TOTK_AMIIBO"), "control characters never enter the settings");
     CHECK(cfg_version() == v0 + 4, "cfg_set bumps the version");
     CHECK(EQ(cfg_get("TOTK_FPS60"), "0") && EQ(cfg_get("TOTK_VOLUME"), "40"), "cfg_set values are read back at once");
     CHECK(cfg_save_to(path) == 1, "cfg_save_to writes");

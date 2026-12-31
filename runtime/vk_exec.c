@@ -176,7 +176,9 @@ typedef struct {
     VkBuffer xbuf;          // bc_copy_back's buffer, made on first use
     VmaAllocation xalloc;
 } BcStandIn;
-#define BC_STANDINS 64   // one per level drawn: 6 volumes of up to 7 levels at the logo
+// One per level drawn: 6 volumes of up to 7 levels at the logo, and without 2D block views (DKB_BC_STANDIN_2D) every level
+// of each outfit's opacity mask, for every player in the room. Past the limit a mask would stay empty and its body invisible.
+#define BC_STANDINS 1024
 static BcStandIn bcs[BC_STANDINS];
 static int nbcs;
 static PlatMutex bcs_lock = PLAT_MUTEX_INIT;   // the replay adds and reads; destroy_tex (any thread) removes

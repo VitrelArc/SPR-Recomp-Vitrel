@@ -1556,49 +1556,6 @@ uint64_t plat_mem_resident(uint64_t base, uint64_t size) {
     return pages * 4096;
 }
 
-// ---- programs run for their effect
-
-// Starts argv in dir; the process handle, NULL on failure. Every argument goes in quotes; one with a quote or a trailing
-// backslash, which would need escaping, is refused. No handle of ours is inherited.
-static HANDLE start_program(const char *const *argv, const char *dir, DWORD flags) {
-    wchar_t *cmd = malloc(32768 * sizeof *cmd), exe[WPATH], wd[WPATH], arg[WPATH];
-    int n = 0, ok = cmd && widen(argv[0], exe, WPATH) && widen(dir, wd, WPATH);
-    for (int i = 0; ok && argv[i]; i++) {
-        size_t len = strlen(argv[i]);
-        ok = len && !strchr(argv[i], '"') && argv[i][len - 1] != '\\' && widen(argv[i], arg, WPATH) &&
-             n + (int)wcslen(arg) + 4 < 32768;
-        if (ok) n += swprintf(cmd + n, 32768 - (size_t)n, L"%ls\"%ls\"", i ? L" " : L"", arg);
-    }
-    STARTUPINFOW si = {.cb = sizeof si};
-    PROCESS_INFORMATION pi = {0};
-    ok = ok && CreateProcessW(exe, cmd, NULL, NULL, FALSE, flags, NULL, wd, &si, &pi);
-    free(cmd);
-    if (!ok) return NULL;
-    CloseHandle(pi.hThread);
-    return pi.hProcess;
-}
-
-int plat_run(const char *const *argv, const char *dir) {
-    HANDLE p = start_program(argv, dir, CREATE_NO_WINDOW);
-    DWORD code = (DWORD)-1;
-    if (!p) return -1;
-    WaitForSingleObject(p, INFINITE);
-    GetExitCodeProcess(p, &code);
-    CloseHandle(p);
-    return (int)code;
-}
-
-int plat_launch(const char *const *argv, const char *dir, const char *name, const char *value) {
-    // SetEnvironmentVariableW, not plat_setenv: the C runtime's narrow call reads the value in the system's code page,
-    // which a folder name need not fit
-    wchar_t wn[128], wv[WPATH];
-    if (!widen(name, wn, 128) || !widen(value, wv, WPATH) || !SetEnvironmentVariableW(wn, wv)) return 0;
-    HANDLE p = start_program(argv, dir, CREATE_NEW_PROCESS_GROUP);
-    SetEnvironmentVariableW(wn, NULL);
-    if (p) CloseHandle(p);
-    return p != NULL;
-}
-
 // ---- child processes
 
 struct PlatChild {

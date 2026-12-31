@@ -1,6 +1,7 @@
 """Tells the user when a newer release exists. Never blocks or fails an install: any problem returns None.
 
-Off with --no-update-check (CLI) or SPR_NO_UPDATE_CHECK=1 (CLI and window; DKB_NO_UPDATE_CHECK is the old name).
+Off unless SPR_NO_UPDATE_CHECK=0 asks for it: this fork publishes no releases, and the ones the question would find are
+another project's, without this fork's changes. So setup asks nobody by itself.
 """
 import json
 import os
@@ -14,7 +15,7 @@ TIMEOUT = 3
 
 
 def disabled(flag=False):
-    return flag or '1' in (os.environ.get('SPR_NO_UPDATE_CHECK'), os.environ.get('DKB_NO_UPDATE_CHECK'))
+    return flag or os.environ.get('SPR_NO_UPDATE_CHECK', os.environ.get('DKB_NO_UPDATE_CHECK')) != '0'
 
 
 def fetch_latest():

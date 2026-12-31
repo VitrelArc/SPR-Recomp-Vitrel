@@ -801,7 +801,7 @@ def main(argv=None):
     for name in ('package', 'toolchain', 'deps', 'ninja', 'dll-dir', 'translator', 'dotnet'):
         ap.add_argument('--' + name, type=Path)
     ap.add_argument('--jobs', type=int, default=6)
-    ap.add_argument('--no-update-check', action='store_true', help='do not look for a newer release (or SPR_NO_UPDATE_CHECK=1)')
+    ap.add_argument('--no-update-check', action='store_true', help='do not look for a newer release (the default, SPR_NO_UPDATE_CHECK=0 looks)')
     args = ap.parse_args(argv)
     layout = layouts.find(args.root)
     if args.selftest:
@@ -814,8 +814,6 @@ def main(argv=None):
               check_updates=not update.disabled(args.no_update_check))
     if args.package:
         app.vars['package'].set(str(args.package))
-    if os.environ.get('SPR_SETUP_DEST'):   # started by the game's own updater (runtime/updater.c) for its folder
-        app.vars['dest'].set(os.path.normpath(os.environ['SPR_SETUP_DEST']))
     root.mainloop()
     return 0
 

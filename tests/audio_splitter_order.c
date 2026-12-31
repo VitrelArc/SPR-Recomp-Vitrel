@@ -22,6 +22,7 @@ static float host_volume(void) { return 1.0f; }
 static void level_note(AudioRenderer *r,Mixer *m,const float *lr,int frames) {
     (void)r;(void)m;(void)lr;(void)frames; // output metering has no routing effect
 }
+static void trouble_note(Mixer *m,int frames) { (void)m;(void)frames; }
 static void output_push(Mixer *m,const float *lr,int frames) {
     (void)m; CHECK(frames==FRAMES); if(frames!=FRAMES)abort();
     memcpy(captured,lr,(size_t)m->channels*FRAMES*sizeof(float)); output_calls++;

@@ -257,7 +257,7 @@ VkPipelineCreateFlags vk_pipeline_capture_flags(void) {
 
 // DKB_GPU_CHECKPOINTS=1 with VK_KHR_pipeline_executable_properties: one log line per executable of a pipeline (its
 // statistics, which include the compiled binary size on NVIDIA) and its internal representations (the driver's ISA text
-// or binary) saved next to dkb.log, so a faulting shader binary of a known size and code offset can be matched to the
+// or binary) saved next to spr.log, so a faulting shader binary of a known size and code offset can be matched to the
 // NVN 2 stages that built it. The files hold code derived from the game: local only, ignored by git.
 enum { ISA_MAX_PIPES = 4096, ISA_MAX_BYTES = 512u << 20 };
 

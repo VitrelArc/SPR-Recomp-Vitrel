@@ -3,6 +3,10 @@
 #include <assert.h>
 #include <stdarg.h>
 #include <stdlib.h>
+#ifndef _WIN32
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 static uint64_t t = 1000000000ull;
 static const char *setting;
@@ -42,7 +46,7 @@ static void dump(const char *name, uint8_t id, size_t size, int bad) {
 }
 
 int main(int argc, char **argv) {
-    assert(argc == 2);
+    assert(argc == 3);
     snprintf(exe, sizeof exe, "%s", argv[1]);
     dump("a.bin", 1, 540, 0), dump("b.bin", 2, 532, 0), dump("bad.bin", 3, 540, 1), dump("short.bin", 4, 100, 0);
     uint64_t h[4] = {0};
@@ -99,6 +103,23 @@ int main(int argc, char **argv) {
     assert(call(ov_start, &dev, 0, 0) == 0 && MS(400) && STATE() == ST_FOUND);
     call(ov_finalize, 0, 0, 0);
     assert(state == ST_INITIALIZED);
+    assert(!load("."));
+#ifndef _WIN32
+    char fifo[PLAT_PATH_MAX * 2], link[PLAT_PATH_MAX * 2];
+    snprintf(fifo, sizeof fifo, "%s/amiibo/pipe.bin", exe);
+    snprintf(link, sizeof link, "%s/amiibo/link.bin", exe);
+    assert(!mkfifo(fifo, 0600) && !symlink("pipe.bin", link));
+    assert(!load("pipe.bin") && !load("link.bin"));
+    assert(!unlink(link) && !unlink(fifo));
+    assert(!symlink("a.bin", link) && !load("link.bin") && !unlink(link));
+#else
+    assert(!load("NUL.bin"));
+#endif
+    snprintf(exe, sizeof exe, "%s", argv[2]);
+    if (load("a.bin")) {
+        fprintf(stderr, "a linked amiibo folder was followed\n");
+        return 1;
+    }
     puts("ov_nfp: ok");
     return 0;
 }

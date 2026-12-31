@@ -49,6 +49,8 @@ class UpdateTest(unittest.TestCase):
         with patch.dict(os.environ, {}, clear=False):
             os.environ.pop('SPR_NO_UPDATE_CHECK', None)
             os.environ.pop('DKB_NO_UPDATE_CHECK', None)
+            self.assertTrue(update.disabled())   # nobody is asked unless the person wants it
+        with patch.dict(os.environ, {'DKB_NO_UPDATE_CHECK': '0'}):
             self.assertFalse(update.disabled())
             self.assertTrue(update.disabled(True))
 

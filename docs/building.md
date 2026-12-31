@@ -60,10 +60,12 @@ extracted dump. From the repository root, in PowerShell:
    ```
 
 4. Lift the three ExeFS modules (`main`, `sdk`, `subsdk0`) to C, then compile and link `build\raiders\spr-recomp.exe`.
-   The build writes the ExeFS hash beside the executable, so it refuses to start with a different dump:
+   The build writes the ExeFS hash beside the executable, so it refuses to start with a different dump. Pass
+   `--raiders-mouse` to `recomp\gen.py` so the Raiders multiplayer button and raid-wait hooks (`raiders_net.py`) are
+   included alongside the mouse/camera hooks:
 
    ```powershell
-   .venv\Scripts\python recomp\gen.py --exefs "<dump>\updates\65536\exefs" --out generated\raiders --raiders-mouse
+   .venv\Scripts\python recomp\gen.py --raiders-mouse --exefs "<dump>\updates\65536\exefs" --out generated\raiders
    .venv\Scripts\python tools\build_game.py --version raiders --exefs "<dump>\updates\65536\exefs" --romfs "<dump>\updates\65536\romfs"
    ```
 
@@ -139,7 +141,6 @@ change passes these, all run with `.venv`:
 | `tests\direct_core_test.py --cc <clang>`, `tests\direct_net_test.py --cc <clang>` | the direct connection's handshake and invitations, with fuzzing, and its helper on local addresses (`runtime/direct`) | no |
 | `tests\net_install_test.py --cc <clang>` | finding and checking the network helpers and the vendors' files (`runtime/net_install.c`) | no |
 | `tests\raiders_tick_test.py --cc <clang>` | the Raiders fixed tick (`runtime/raiders_tick.c`) on a synthetic clock: steps per frame, step phases, stalls, the catch-up present wait and the draw-only frame's rules | no |
-| `tests\updater_test.py --cc <clang>` | the F1 menu's updater (`runtime/updater.c`) with a made-up GitHub answer and stand-ins for curl and tar: versions, refused names, addresses and hashes, the work folder, the setup it starts; no network | no |
 | `tests\fg_pace_test.py --cc <clang>` | the pacing arithmetic of the frame generation (`runtime/fg_pace.h`) on a synthetic clock: the interval average, its clamps, the hitch rule, even spacing | no |
 | `tests\snap_area_test.py --cc <clang>` | the changed area of a copied render target (`runtime/snap_area.h`): copying only that area keeps the copy equal to the image, for random paints | no |
 | `tests\ffx_framegen_test.py --cc <clang> [--fsr <folder>]` | the FSR frame generation (`runtime/vk_ffx.c`) on this machine's GPU: a drawn scene goes in, the made frame has to be the scene half way, for FSR 3 and 4, with and without the picture without the HUD, at other render and picture sizes, off and on again. `<folder>` holds AMD's two DLLs (`docs/dkb-framegen.md`); without it only the case of missing DLLs is run | no |

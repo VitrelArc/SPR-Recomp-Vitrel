@@ -2,6 +2,8 @@
 # Each line shows the default; on a Steam Deck the device profile ([display]) changes a few of them. A TOTK_*
 # environment variable of the same name (TOTK_FPS_LIMIT for fps_limit) overrides the file. Keys are case-insensitive;
 # '#' and ';' start a comment; [sections] only group lines.
+# Only the environment can set TOTK_XLATE, TOTK_RDOC_DLL and TOTK_ROMFS_INDEX (or their SPR_ or DKB_ names).
+# The index folder also holds the command that redraws controller prompts.
 
 [frame rate]
 # Frame rate limit: 30, 40, 45, 60, 90, 120, 144, any whole rate from 30 to 360, display (the refresh rate of the
@@ -222,10 +224,28 @@
 # display language, English if the menu lacks it.
 # menu_lang = en
 
-[menu]
-# Splatoon Raiders: ask GitHub for a newer version the first time the menu is opened in a run (0 = only when Update SPR
-# Recomp is pressed in the Menu tab).
-# update_check = 1
+[cheats]
+# Splatoon Raiders with update 65536 only, all of it off by default and in the F1 menu under Mods/Cheats. Changes while the
+# game runs take effect at once, and neither the save nor the enemies' ink is touched.
+# ink_override = 1 gives your own ink the color in ink_color (six hex digits, red green blue).
+# ink_override = 0
+# ink_color = E62E8A
+# The game turns the hue of glows and of the bow's dots over an enemy away from the ink's; 1 keeps it the same.
+# ink_accents_match = 0
+# The game darkens ink on the ground, depending on the light, until a color below about 70 % brightness is almost black, and
+# brightens the brightest ones; 1 keeps ground ink close to the chosen color.
+# ink_floor_match = 0
+# Your player takes no damage (a fall into water puts you back on land with full health), shots and dodges cost no ink,
+# and gadgets and the tank ability have no cooldown (the Showstopper still has to charge).
+# cheat_god = 0
+# cheat_inf_ink = 0
+# cheat_no_cd = 0
+# The Showstopper gauge stays full, and a tank ability that has started keeps going.
+# cheat_full_special = 0
+# cheat_inf_style = 0
+# Damage to enemies and bosses times cheat_enemy_dmg_mult (1.5 to 10), the damage numbers show it too.
+# cheat_enemy_dmg = 0
+# cheat_enemy_dmg_mult = 2.0
 
 [audio]
 # none mixes without opening an audio device.

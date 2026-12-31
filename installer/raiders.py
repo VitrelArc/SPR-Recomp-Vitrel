@@ -449,13 +449,22 @@ def replace_romfs(romfs, part):
     """<part>/romfs becomes romfs. The old one moves into part (deleted with it) in one step, which Windows refuses while
     the game has a file of it open; deleting it in place stopped at that file with half of the folder gone."""
     B.ensure_plain(romfs)
-    if romfs.exists():
+    had_old = romfs.exists()
+    if had_old:
         B.plain_tree(romfs)
         try:
             os.replace(romfs, part / 'replaced')
         except PermissionError:
             raise InstallError('compile.exe_in_use', path=str(romfs)) from None
-    os.replace(part / 'romfs', romfs)
+    try:
+        os.replace(part / 'romfs', romfs)
+    except OSError as error:
+        if had_old:
+            try:
+                os.replace(part / 'replaced', romfs)
+            except OSError as restore:
+                raise error from restore
+        raise
 
 
 class Check(B.Check):
@@ -571,8 +580,11 @@ class Lift(Step):
         cmd = [ctx.layout.python, ctx.layout.recomp / 'gen.py', '--exefs', ctx.dest / 'exefs',
                '--out', gen, '--jobs', ctx.options.jobs, '--raiders-mouse']
         run_tool(ctx, self.id, cmd)
-        if '#define RT_RAIDERS_PITCH_MAP ' not in (gen / 'patches.h').read_text(encoding='utf-8'):
+        patches = (gen / 'patches.h').read_text(encoding='utf-8')
+        if '#define RT_RAIDERS_PITCH_MAP ' not in patches:
             ctx.reporter.warning('warn.spr_direct_mouse_unavailable')
+        if 'raiderstick' not in patches:
+            ctx.reporter.warning('warn.spr_frame_limit_unavailable')
         return {'outputs': B.tree_key(gen)}
 
 

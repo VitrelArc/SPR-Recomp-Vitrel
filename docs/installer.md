@@ -59,9 +59,9 @@ program), or setup stops with `dkb.nup_zstd`.
    sources, else build it with `tools/build_xlate.py` and the .NET 10 SDK (`--dotnet` selects a portable SDK).
 4. **Lift.** `recomp/gen.py` lifts all three modules (`main`, `sdk`, `subsdk0`) and checks the selected ExeFS for the
    direct mouse camera. A unique match enables the camera. If the routines differ, Setup warns and builds with the
-   original camera controls. See [the mouse camera guide](raiders-mouse.md). The
-   experimental fixed tick (`recomp/raiders_timing.py`, `raiders_tick`) needs update 65536; any other version is built
-   without it and the menu hides its row.
+   original camera controls. See [the mouse camera guide](raiders-mouse.md). The game speed correction and the frame
+   limit need update 65536 (`recomp/raiders_timing.py`). Any other version is built without them, Setup warns, and the
+   frame limit is greyed out in the menu.
 5. **Compile.** `tools/build_game.py --version raiders --full-build` links `spr-recomp.exe` against `<dest>/romfs` and writes `romfs-index.bin` (`tools/romfs_index.py`).
 6. **Shaders.** `tools/shader_census.py --out <work> --seed <dest>/seed-nvn2.bin` lists the NVN 2 stages, then
    `spr-recomp.exe --translate-shaders` fills the shader cache and `--warm-shaders` builds the driver's pipeline
@@ -101,26 +101,6 @@ Resume with the same command, or `python -m installer --dest "<install folder>"`
 inputs (`installer/runner.py`); a step with the recorded key and intact output is skipped, so resume and update are one
 rule. Recorded source and tool paths are reused; keep the source folders available until setup completes. `--verify`
 also hashes kept output. `--temp` selects a workspace base, kept apart from the destination and sources.
-
-## Updating from the game
-
-F1 > Menu > *Update SPR Recomp* (`runtime/updater.c`) finds a newer release and starts its setup, on Windows and Linux.
-The row is greyed out in a copy the setup did not make (no `spr-install.json` beside the executable).
-
-- The first time the menu opens in a run, it asks GitHub's API for this repository's latest release, unless
-  `update_check = 0`. It downloads nothing before the row is pressed. Drafts and pre-releases are ignored.
-- A press downloads the release's setup for the system with the system's `curl`, into `SPR-Recomp-update` beside the
-  install folder (never inside it: the setup refuses a destination that holds it). The file must have the size and the
-  SHA-256 GitHub gives for it, and come from this repository's releases; otherwise it is deleted. On Windows the
-  system's `tar` unpacks the zip.
-- Once it says *Install*, a second press closes the game and starts the setup with `SPR_SETUP_DEST` set to the install
-  folder, which `installer/gui.py` fills in. The player presses Install; the recorded sources are used again, so the
-  dump must still be where it was. Saves and settings are kept.
-- `SPR-Recomp-update` stays, because the setup's work folder in it makes the next steps faster. It can be deleted once
-  the setup is done, and the next update empties it. A folder of that name without the updater's marker file is never
-  touched.
-- An install made by RecompLauncher is better updated there: the launcher does not learn of an update made this way.
-- Problems are in the log, on lines that start with `update:`.
 
 ## Command line and window
 

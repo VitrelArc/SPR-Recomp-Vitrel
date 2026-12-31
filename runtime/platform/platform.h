@@ -283,6 +283,8 @@ int plat_full_path(const char *path, char *out, size_t cap);
 void plat_file_mkdir_p(const char *path);                 // creates every missing directory of path, itself included
 // Whole file into a malloc'd buffer with a NUL after the last byte; NULL when missing, empty or over 1 GiB.
 uint8_t *plat_file_read(const char *path, uint64_t *size);
+// Up to cap bytes of a regular file, or -1. Neither dir nor its single child name may be a link.
+int64_t plat_read_plain(const char *dir, const char *name, void *buf, uint32_t cap);
 int plat_file_write(const char *path, const void *data, size_t n);   // create or truncate; 1 when all n bytes landed
 int plat_file_replace(const char *from, const char *to);  // rename, replacing to (write-through); 1 on success
 // Writes path.<pid>.<tid>.tmp, flushes it to the disk and renames it over path: a crash leaves the old file or the new
@@ -431,12 +433,6 @@ void plat_mem_walk(void (*fn)(uint64_t base, uint64_t size, int kind, void *arg)
 // Bytes of [base, base+size) that are in the process working set (resident). Windows only (QueryWorkingSetEx); the
 // other hosts return 0.
 uint64_t plat_mem_resident(uint64_t base, uint64_t size);
-
-// ---- programs run for their effect (updater.c). argv ends with NULL; argv[0] is a path, or outside Windows a name searched
-// in PATH; no argument may hold a quote. dir: the folder it runs in. Its output is discarded and it opens no console.
-int plat_run(const char *const *argv, const char *dir);   // waits; the exit code, -1 when it could not start
-// Starts it and goes on, with name=value added to its environment; it outlives this process. 1 on success.
-int plat_launch(const char *const *argv, const char *dir, const char *name, const char *value);
 
 // ---- child processes: a program with stdin and stdout piped to us (stderr discarded), no console window.
 typedef struct PlatChild PlatChild;
