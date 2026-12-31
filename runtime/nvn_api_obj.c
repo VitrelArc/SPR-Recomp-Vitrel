@@ -813,7 +813,8 @@ NVN_API(nvnQueuePresentTexture) {
     gfx_backend()->present(t, o->crop, slot);
     if (nvn_submit_wait_mode() == 2) {
         uint64_t f = nvn_fence_last();
-        if (gfx_backend()->fence_done() < f) gfx_backend()->fence_wait(f, 1000000000ull);
+        if (!nvn_present_wait_later(f) && gfx_backend()->fence_done() < f && !gfx_backend()->fence_wait(f, 1000000000ull))
+            __atomic_fetch_add(&nvn_present_timeouts[0], 1, __ATOMIC_RELAXED);
     }
     o->ticket[idx] = o->presents;
     o->avail[idx] = slot + period;

@@ -318,6 +318,102 @@ static void copy_wait(VkBuffer src, VkDeviceSize so, VkBuffer dst, VkDeviceSize 
     vk_upload_flush(1);
 }
 
+// A temporary pool in the unused part of the probe heap, before the texture and physical pools exist.
+static int test_shadow_tail(uint8_t *m, VkBuffer sb, VmaAllocation sa, uint8_t *s) {
+    enum { SIZE = 8 << 20, CLEAN = 0x80000, BLOCKED = 0xc0000, WATCH = 0xe0000,
+           GROW = 0x110000, LATER = 0x380000, LAST = 0x780000 };
+    pool_t pool = {.magic = NVN_POOL_MAGIC, .flags = 0x24, .mem = m, .size = SIZE + 4096, .game_mem = m};
+    uint64_t a = (uintptr_t)m;
+    VkMemSpan sp;
+    memset(m, 0, SIZE + 4096);
+    GCHECK(vk_pool_init(&pool) && vk_mem_resolve(a, SIZE, &sp), "large shadow pool");
+    memset(s, 0x62, 16);
+    vmaFlushAllocation(vk_ctx()->vma, sa, 0, VK_WHOLE_SIZE);
+    vk_mem_gpu_pending(a, SIZE, &pool);
+    vk_mem_shadow_sync();
+    copy_wait(sb, 0, sp.buffer, sp.offset, 8);
+    m[4] = 0x41;
+    vk_gpu_written(a, SIZE, &pool);
+    GCHECK(m[0] == 0x62 && m[4] == 0x41, "first large write needs a full base");
+
+    // Stripe zero covers the first MiB. One page has no CPU write, one has a stamp left by a sync that
+    // skipped it, and one still has its watch bit. Growth brings GROW into the prefix before its stripe.
+    vk_mem_resolve(a, SIZE, &sp);
+    vk_mem_gpu_pending(a, SIZE, &pool);
+    vk_mem_shadow_sync();
+    copy_wait(sb, 0, sp.buffer, sp.offset + CLEAN, 4);
+    copy_wait(sb, 0, sp.buffer, sp.offset + BLOCKED, 4);
+    copy_wait(sb, 0, sp.buffer, sp.offset + WATCH, 4);
+    copy_wait(sb, 0, sp.buffer, sp.offset + GROW, 4);
+    copy_wait(sb, 0, sp.buffer, sp.offset + LAST, 4);
+    m[BLOCKED] = 0x42, m[LATER] = 0x43;
+    vk_mem_resolve(a, SIZE, &sp);
+    vk_mem_shadow_sync();
+    m[WATCH] = 0x44;
+    vk_gpu_written(a, SIZE, &pool);
+    GCHECK(m[CLEAN] == 0x62, "clean tail page did not take the GPU write");
+    GCHECK(m[BLOCKED] == 0x42 && m[WATCH] == 0x44, "a tail comparison replaced a CPU word");
+    for (int i = 1; i < 8; i++) {
+        vk_mem_resolve(a, SIZE, &sp);
+        vk_mem_gpu_pending(a, SIZE, &pool);
+        vk_mem_shadow_sync();
+        if (i == 1) {
+            copy_wait(sp.buffer, sp.offset + LATER, sb, 0, 4);
+            vmaInvalidateAllocation(vk_ctx()->vma, sa, 0, VK_WHOLE_SIZE);
+            GCHECK(s[0] == 0x43, "blocked CPU write outside the stripe was not uploaded");
+            copy_wait(sb, 8, sp.buffer, sp.offset + WATCH + 4, 4);
+            m[WATCH] = 0x45;
+        }
+        vk_gpu_written(a, SIZE, &pool);
+        if (i == 1) GCHECK(m[GROW] == 0x62, "growth absorbed a deferred GPU write into the base");
+    }
+    GCHECK(m[WATCH] == 0x45 && m[WATCH + 4] == 0x62, "grown prefix did not merge both words");
+    GCHECK(m[LAST] == 0x62, "GPU write outside the first stripe did not arrive within a round");
+
+    // Shift by one page for a fresh span. A checks stripe zero, B has already chosen stripe one when A
+    // grows the prefix. A's own store must not cause the next sync to upload A's bytes over B's.
+    a += 4096, m += 4096;
+    int first, second;
+    memset(s, 0x51, 4), memset(s + 4, 0x72, 4);
+    vmaFlushAllocation(vk_ctx()->vma, sa, 0, VK_WHOLE_SIZE);
+    GCHECK(vk_mem_resolve(a, SIZE, &sp), "shifted shadow span");
+    vk_mem_gpu_pending(a, SIZE, &first);
+    vk_mem_shadow_sync();
+    vk_gpu_written(a, SIZE, &first);
+    vk_mem_resolve(a, SIZE, &sp);
+    vk_mem_gpu_pending(a, SIZE, &first);
+    vk_mem_shadow_sync();
+    copy_wait(sb, 0, sp.buffer, sp.offset + CLEAN, 4);
+    vk_mem_resolve(a, SIZE, &sp);
+    vk_mem_gpu_pending(a, SIZE, &second);
+    vk_mem_shadow_sync();
+    vk_gpu_written(a, SIZE, &first);
+    GCHECK(m[CLEAN] == 0x51, "first stripe did not publish A");
+    copy_wait(sb, 4, sp.buffer, sp.offset + CLEAN, 4);
+    vk_gpu_written(a, SIZE, &second);
+    vk_mem_resolve(a, SIZE, &sp);
+    vk_mem_gpu_pending(a, SIZE, &first);
+    vk_mem_shadow_sync();
+    vk_gpu_written(a, SIZE, &first);
+    GCHECK(m[CLEAN] == 0x72, "A's write watch caused the next sync to overwrite B");
+
+    // Clearing a partial store's watch must not hide an earlier CPU store on the same page.
+    vk_mem_resolve(a + CLEAN, 4096, &sp);
+    vk_mem_gpu_pending(a + CLEAN, 4, &first);
+    vk_mem_shadow_sync();
+    copy_wait(sb, 0, sp.buffer, sp.offset, 4);
+    m[CLEAN + 16] = 0x35;
+    vk_gpu_written(a + CLEAN, 4, &first);
+    vk_mem_resolve(a + CLEAN, 4096, &sp);
+    vk_mem_shadow_sync();
+    copy_wait(sp.buffer, sp.offset, sb, 0, 20);
+    vmaInvalidateAllocation(vk_ctx()->vma, sa, 0, VK_WHOLE_SIZE);
+    GCHECK(s[0] == 0x51 && s[16] == 0x35, "partial write-back hid a CPU store outside the range");
+    vk_pool_fini(&pool);
+    g_gpu_checks += 12;
+    return 0;
+}
+
 // A CPU-visible pool over the guest heap: GPU writes land in guest memory, CPU writes are read by the GPU, write watch
 // reports the CPU writes and the explicit ones. GPU writes are noted and reported as the replay does
 // (vk_mem_gpu_pending, vk_gpu_written at the fence), and a GPU read follows vk_mem_shadow_sync as a submit does: with
@@ -341,9 +437,9 @@ static int test_import(pool_t *pool) {
     vmaFlushAllocation(c->vma, sa, 0, VK_WHOLE_SIZE);
     vk_mem_resolve(a + 0x1000, 0x20000, &sp);
     mem_written_pages(a, pool->size, pages, 64);
-    vk_mem_gpu_pending(a + 0x1000, 0x20000);
+    vk_mem_gpu_pending(a + 0x1000, 0x20000, NULL);
     copy_wait(sb, 0, sp.buffer, sp.offset, 0x20000);
-    vk_gpu_written(a + 0x1000, 0x20000);
+    vk_gpu_written(a + 0x1000, 0x20000, NULL);
     GCHECK(!memcmp(m + 0x1000, s, 0x20000), "GPU copy into the imported heap range differs from the source");
     n = mem_written_pages(a, pool->size, pages, 64);
     g_gpu_seen = n;
@@ -369,8 +465,9 @@ static int test_import(pool_t *pool) {
         memset(m + 0x30000, 0x11, 0x4000);
         vk_mem_resolve(a + 0x30000, 0x4000, &sp);
         vk_mem_shadow_sync();
-        vk_mem_gpu_pending(a + 0x31000, 0x1800);
-        vk_mem_gpu_pending(a + 0x32000, 0x1800);
+        int first, second;
+        vk_mem_gpu_pending(a + 0x31000, 0x1800, &first);
+        vk_mem_gpu_pending(a + 0x32000, 0x1800, &first);
         memset(m + 0x30000, 0x44, 0x4000);
         vk_mem_resolve(a + 0x30000, 0x4000, &sp);
         vk_mem_shadow_sync();   // the submission carrying the writes
@@ -388,8 +485,18 @@ static int test_import(pool_t *pool) {
         for (int i = 0; i < 0x4000; i++)
             if (s[i] != (i >= 0x1000 && i < 0x3800 ? 0x44 : 0x22)) { equal = 0; break; }
         GCHECK(equal, "shadow sync copied bytes covered by overlapping pending GPU writes");
-        vk_gpu_written(a + 0x31000, 0x1800);
-        vk_gpu_written(a + 0x32000, 0x1800);
+        vk_gpu_written(a + 0x31000, 0x1800, &first);
+        vk_gpu_written(a + 0x32000, 0x1800, &first);
+        for (int i = 0; i < 0x4000; i++)   // the GPU changed nothing there: the CPU's newer bytes stay, and go in next
+            if (m[0x30000 + i] != 0x22) { equal = 0; break; }
+        GCHECK(equal, "a write-back replaced bytes the CPU wrote after the submission");
+        vk_mem_resolve(a + 0x30000, 0x4000, &sp);
+        vk_mem_shadow_sync();
+        copy_wait(sp.buffer, sp.offset, sb, 0, 0x4000);
+        vmaInvalidateAllocation(c->vma, sa, 0, VK_WHOLE_SIZE);
+        for (int i = 0; i < 0x4000; i++)
+            if (s[i] != 0x22) { equal = 0; break; }
+        GCHECK(equal, "shadow sync skipped the CPU's bytes a write-back kept");
         memset(m + 0x30000, 0x33, 0x4000);
         vk_mem_resolve(a + 0x30000, 0x4000, &sp);
         vk_mem_shadow_sync();
@@ -398,7 +505,43 @@ static int test_import(pool_t *pool) {
         for (int i = 0; i < 0x4000; i++)
             if (s[i] != 0x33) { equal = 0; break; }
         GCHECK(equal, "shadow sync retained a completed GPU write in its pending index");
-        g_gpu_checks += 3;
+        // A value the CPU resets while an older GPU write of it is pending, then a second GPU write: the reset stays at
+        // the first write's fence, and the second write arrives at its own. Retiring the unrelated range first moves
+        // the second write ahead of the first in the pending array. Each callback still needs its own base.
+        vk_mem_gpu_pending(a + 0x30000, 0x1000, &first);
+        vk_mem_gpu_pending(a + 0x31000, 0x1000, &first);
+        vk_mem_shadow_sync();
+        for (int i = 0; i < 0x1000; i++) s[i] = 0x61, s[0x1000 + i] = 0x71;
+        vmaFlushAllocation(c->vma, sa, 0, VK_WHOLE_SIZE);
+        copy_wait(sb, 0, sp.buffer, sp.offset + 0x1000, 0x1000);
+        memset(m + 0x31000, 0, 0x1000);
+        vk_mem_resolve(a + 0x30000, 0x4000, &sp);
+        vk_mem_gpu_pending(a + 0x31000, 0x1000, &second);
+        vk_mem_shadow_sync();
+        vk_gpu_written(a + 0x30000, 0x1000, &first);
+        vk_gpu_written(a + 0x31000, 0x1000, &first);
+        GCHECK(m[0x31000] == 0 && m[0x31fff] == 0, "a write-back replaced the CPU's reset (%#x)", m[0x31000]);
+        copy_wait(sb, 0x1000, sp.buffer, sp.offset + 0x1000, 0x1000);
+        vk_gpu_written(a + 0x31000, 0x1000, &second);
+        GCHECK(m[0x31000] == 0x71 && m[0x31fff] == 0x71, "a GPU write after the CPU's reset did not arrive (%#x)", m[0x31000]);
+        // Now the second GPU write lands before the first callback. Its bytes may become its own base.
+        // Check that the diagnostic catches the exposed reset, regardless of whether the second write survives.
+        uint64_t before = vk_mem_wb_rebased();
+        vk_mem_resolve(a + 0x31000, 4, &sp);
+        vk_mem_gpu_pending(a + 0x31000, 4, &first);
+        vk_mem_shadow_sync();
+        copy_wait(sb, 0, sp.buffer, sp.offset, 4);
+        memset(m + 0x31000, 0, 4);
+        vk_mem_resolve(a + 0x31000, 4, &sp);
+        vk_mem_gpu_pending(a + 0x31000, 4, &second);
+        vk_mem_shadow_sync();
+        copy_wait(sb, 0x1000, sp.buffer, sp.offset, 4);
+        vk_gpu_written(a + 0x31000, 4, &first);
+        vk_gpu_written(a + 0x31000, 4, &second);
+        GCHECK(vk_mem_wb_rebased() == before + 1, "a reset rebased into a later submission was not counted");
+        memset(m + 0x30000, 0x33, 0x4000);
+        g_gpu_checks += 8;
+        if (test_shadow_tail(m + 0x100000, sb, sa, s)) return 1;
     }
     vmaDestroyBuffer(c->vma, sb, sa);
 

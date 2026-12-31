@@ -57,6 +57,7 @@ int rt_knob(const char *name, const char *def) {   // the same reading as perf.c
     return !strcmp(e, "ab") ? 2 : strcmp(e, "0") != 0;
 }
 void rt_log(const char *fmt, ...) { (void)fmt; }
+const char *cfg_get(const char *name) { (void)name; return NULL; }
 _Noreturn void rt_fatal(const char *fmt, ...) { fprintf(stderr, "rt_fatal: %s\n", fmt); abort(); }
 '''
 

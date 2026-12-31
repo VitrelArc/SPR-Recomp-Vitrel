@@ -39,7 +39,7 @@ static unsigned failures;
 static void rt_fatal(const char *fmt, ...) { (void)fmt; abort(); }
 static CbRes *cb_res(VkExec *ex) { (void)ex; return &res; }
 @GROW@
-static void vk_mem_gpu_pending(uint64_t addr, uint64_t size) {
+static void vk_mem_gpu_pending(uint64_t addr, uint64_t size, const void *owner __attribute__((unused))) {
     if (npending == cpending) pending = grow(pending, &cpending, sizeof *pending);
     pending[npending++] = (Range){addr, size};
 }

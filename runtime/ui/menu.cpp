@@ -61,6 +61,10 @@ int raiders_tick_active(void);
 int raiders_scene_full(void);   // host.h
 int raiders_3d_live(void);
 int ov_amiibo_dir(char *buf, size_t n);
+int gfx_shadow_storage(void);
+int gfx_upscaler_state(void);
+int rec_off_by_default(void);
+int rt_patch_set(const char *name);
 extern const int rt_game_version;
 extern const char rt_game_target[];   // build target: dkb100, dkb458752 or a TotK one
 // fs.h (romfs.c): romfs-patches-xbox was next to romfs-index.bin at start, and was loaded.
@@ -1226,6 +1230,10 @@ static void tab_advanced(float scale) {
     static const UiTextId preempt[] = {UI_MENU_PREEMPT_OFF, UI_MENU_PREEMPT_ON, UI_MENU_PREEMPT_INHERIT};   // 0|1|2
     opt_choice("TOTK_ASYNC_PREEMPT", UI_MENU_ASYNC_PREEMPT, preempt, 3, UI_MENU_ASYNC_PREEMPT_DESC);
     opt_toggle("TOTK_REPLAY_ASYNC", UI_MENU_REPLAY_ASYNC, UI_MENU_REPLAY_ASYNC_DESC);
+    if (raiders() && raiders_tick_active() && gfx_shadow_storage())
+        opt_toggle("TOTK_LOGIC_OVERLAP", UI_MENU_LOGIC_OVERLAP, UI_MENU_LOGIC_OVERLAP_DESC);
+    if (rec_off_by_default()) opt_toggle("TOTK_VK_RECORDER", UI_MENU_VK_RECORDER, UI_MENU_VK_RECORDER_DESC);
+    if (plat_clock_hold_can()) opt_toggle("TOTK_CLOCK_HOLD", UI_MENU_CLOCK_HOLD, UI_MENU_CLOCK_HOLD_DESC);
     opt_toggle("TOTK_TIMER_1MS", UI_MENU_TIMER_1MS, UI_MENU_TIMER_1MS_DESC);
 
     opt_group(UI_MENU_GROUP_SHADERS);

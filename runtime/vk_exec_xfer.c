@@ -66,7 +66,7 @@ typedef struct { uint64_t addr, size; } Range;
 
 static void guest_written_cb(void *arg) {
     Range *r = arg;
-    vk_gpu_written(r->addr, r->size);
+    vk_gpu_written(r->addr, r->size, r);
     free(r);
 }
 
@@ -77,7 +77,7 @@ static void note_gpu_write(VkExec *ex, uint64_t addr, uint64_t size) {
     Range *r = malloc(sizeof *r);
     if (!r) rt_fatal("vk: out of memory");
     *r = (Range){addr, size};
-    vk_mem_gpu_pending(addr, size);
+    vk_mem_gpu_pending(addr, size, r);
     vk_completion_add(ex->fence, guest_written_cb, r);
 }
 

@@ -329,10 +329,12 @@ int vk_mem_mirror_pending(void);
 void vk_mem_mirror_prologue(VkCommandBuffer cb, uint64_t fence);   // fence: the part it precedes (staging lifetime)
 // Shadow storage (vk_memory.c): vk_sync.c calls vk_mem_shadow_sync right before each submit; the replay notes every GPU
 // write into CPU-visible memory at record time (vk_mem_gpu_pending) and reports it at the fence with vk_gpu_written,
-// which copies the bytes back into guest memory before telling the texture cache (vk_guest_written).
+// which copies the bytes back into guest memory before telling the texture cache (vk_guest_written). The callback's
+// owner lives through completion and reports each distinct range once. NULL is for probes with no duplicate range.
 void vk_mem_shadow_sync(void);
-void vk_mem_gpu_pending(uint64_t addr, uint64_t size);
-void vk_gpu_written(uint64_t addr, uint64_t size);
+void vk_mem_gpu_pending(uint64_t addr, uint64_t size, const void *owner);
+void vk_gpu_written(uint64_t addr, uint64_t size, const void *owner);
+uint64_t vk_mem_wb_rebased(void);   // --probe-vkmem: CPU words rebased into later submissions since the shadow log
 int vk_mem_mirror_probe(uint64_t addr);   // --probe-vkexec: the pool at addr gets its mirror as on a first buffer use;
                                           // 1 when it has one
 void vk_mem_class_log(const VkPhysicalDeviceProperties *p, const VkPhysicalDeviceMemoryProperties *m);   // once
@@ -351,7 +353,9 @@ int vk_mem_resolve(uint64_t addr, uint64_t size, VkMemSpan *out);   // 1 when al
 // Changes whenever vk_mem_resolve plus VK_MEM_USE may give another span for an address: a pool added, finalized or
 // mapped, a mirror created, refused or forgotten, a submission started.
 uint64_t vk_mem_gen(void);
-uint64_t vk_mem_map_gen(void);   // moves only when an address mapping changes, not with the mirrors: descriptor lookups
+// The pools' part of it alone: changes whenever an address may belong to other storage (a pool added, finalized or
+// mapped), not with the mirrors or a submission. For what follows from vk_mem_descriptor_key, which no mirror changes.
+uint64_t vk_mem_pool_gen(void);
 // Page write generations over guest memory (mem_written_pages plus vk_guest_written). Returns 1 when a page of the
 // range was written after generation `since`, 0 when not, -1 when the range is not write-watched (treat as written);
 // *now is the generation to pass next time.

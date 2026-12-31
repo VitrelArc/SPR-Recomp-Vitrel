@@ -1212,20 +1212,31 @@ static int descriptor_key(const dpool_ref *pool, int id, uint32_t limit, VkDescK
     return vk_mem_descriptor_key(pool->addr + (uint64_t)(uint32_t)id * NVN_DESCRIPTOR_BYTES, NVN_DESCRIPTOR_BYTES, key);
 }
 
-// The entry last found at a descriptor address, kept while no address mapping changed (vk_mem_map_gen). The replay asks for
-// the same slots for every draw that binds them, and each answer costs a pool search and a hash probe.
-// Direct-mapped, texture lock held. An entry is freed only after its pool left the index, which moves the generation.
-#define DESC_HIT_N 8192
-typedef struct { uint64_t addr, gen; DescSlot *d; } DescHit;
-static DescHit desc_hit[DESC_HIT_N];
-
 // Texture lock held. Entries are addressed by their bytes, so wrappers and overlapping table views share updates.
+// The slots found are kept by descriptor address, while no pool changed (vk_mem_pool_gen; a slot's key names the
+// pool's storage, which a buffer mirror leaves as it is) and no slot was removed (desc_gone): the way through the pool
+// index and the hash table takes a lock and several cold cache lines, and a draw looks up every texture it binds.
+// Direct-mapped; a slot not found is not kept.
+#define DESC_HIT_N 8192
+static struct { uint64_t addr, gen; DescSlot *d; } desc_hit[DESC_HIT_N];
+static uint64_t desc_gone;   // bumped whenever slots are freed
+
 static DescSlot *descriptor_slot(const dpool_ref *pool, int id, uint32_t limit, int create) {
-    if (!pool || id < 0 || (uint32_t)id >= pool->count || pool->count > limit) return NULL;
-    uint64_t addr = pool->addr + (uint64_t)(uint32_t)id * NVN_DESCRIPTOR_BYTES, gen = vk_mem_map_gen();   // before the lookup
-    DescHit *c = &desc_hit[addr / NVN_DESCRIPTOR_BYTES % DESC_HIT_N];
-    if (c->d && c->addr == addr && c->gen == gen) return c->d;
     VkDescKey key;
+    uint64_t gen = vk_mem_pool_gen() + desc_gone, addr = 0;   // both only grow; read before the lookup
+    typeof(desc_hit[0]) *hit = NULL;
+    if (pool && pool->addr && pool->count <= limit && id >= 0 && (uint32_t)id < pool->count) {
+        addr = pool->addr + (uint64_t)(uint32_t)id * NVN_DESCRIPTOR_BYTES;
+        hit = &desc_hit[addr / NVN_DESCRIPTOR_BYTES % DESC_HIT_N];
+        if (hit->d && hit->addr == addr && hit->gen == gen) {
+            static int check = -1;   // TOTK_RESOLVE_CHECK=1: compared with the full lookup, stops on a difference
+            if (check < 0) check = cfg_get("TOTK_RESOLVE_CHECK") && strcmp(cfg_get("TOTK_RESOLVE_CHECK"), "0");
+            if (check && descriptor_key(pool, id, limit, &key) && nvn_hm_get(&descriptors, &key) != hit->d &&
+                vk_mem_pool_gen() + desc_gone == gen)
+                rt_fatal("vk: the kept slot of descriptor %d at %#llx differs from the lookup", id, (unsigned long long)addr);
+            return hit->d;
+        }
+    }
     if (!descriptor_key(pool, id, limit, &key)) return NULL;
     DescSlot *d = nvn_hm_get(&descriptors, &key);
     if (!d && create) {
@@ -1233,7 +1244,7 @@ static DescSlot *descriptor_slot(const dpool_ref *pool, int id, uint32_t limit, 
         if (!d) rt_fatal("vk: out of memory for a descriptor");
         nvn_hm_put(&descriptors, &key, d);
     }
-    if (d) *c = (DescHit){addr, gen, d};
+    if (d && hit) *hit = (typeof(*hit)){addr, gen, d};
     return d;
 }
 
@@ -2261,25 +2272,7 @@ VkSampler vk_sampler_for(const samp_par *s) {
     return v;
 }
 
-// DLSS and FSR 3.1 make a picture larger than the scene (vk_dlss.c): the scene's textures are sampled for the output's
-// size, bias = log2(input / output), so that their detail is there to keep. Only filtered, mipmapped samplers that
-// repeat: the clamped ones read screen-sized buffers, tables and the HUD.
-static float scene_bias;
-
-void vk_sampler_scene_bias(float bias) {
-    if (scene_bias == bias) return;
-    scene_bias = bias;
-    __atomic_fetch_add(&samp_gen, 1, __ATOMIC_RELEASE);
-}
-
-static int scene_sampler(const samp_par *p) {
-    return !p->cmp_mode && p->minf == NVN_MIN_FILTER_LINEAR_MIPMAP_LINEAR &&
-           (p->ws == NVN_WRAP_MODE_REPEAT || p->ws == NVN_WRAP_MODE_MIRRORED_REPEAT || p->wt == NVN_WRAP_MODE_REPEAT ||
-            p->wt == NVN_WRAP_MODE_MIRRORED_REPEAT);
-}
-
-// Samplers live until shutdown, so a slot keeps the one its parameters map to until it is registered again or the
-// scene's bias changes.
+// Samplers live until shutdown, so a slot keeps the one its parameters map to until it is registered again.
 VkSampler vk_sampler_by_id_locked(const dpool_ref *pool, int id) {
     VkCtx *c = vk_ctx();
     if (!c) return VK_NULL_HANDLE;
@@ -2287,11 +2280,7 @@ VkSampler vk_sampler_by_id_locked(const dpool_ref *pool, int id) {
     DescSlot *d = descriptor_slot(pool, id, 1u << 12, 0);
     if (d && d->kind == DESC_SAMPLER) {
         SampSlot *s = &d->u.sampler;
-        if (!s->s || s->bias != scene_bias) {
-            samp_par k = s->p;
-            if (scene_sampler(&k)) k.lod_bias += scene_bias;
-            s->s = sampler_for(c, &k), s->bias = scene_bias;
-        }
+        if (!s->s) s->s = sampler_for(c, &s->p);
         v = s->s;
     }
     return v;
@@ -2363,7 +2352,7 @@ void vk_texture_descriptors_retire(uint64_t addr, uint64_t size, uint64_t storag
         gone[n++] = key;
     }
     for (uint32_t i = 0; i < n; i++) free(nvn_hm_del(&descriptors, &gone[i]));
-    if (n) slots_gen++, samp_gen++;
+    if (n) slots_gen++, samp_gen++, desc_gone++;
     free(gone);
     unlock();
 }
@@ -2414,10 +2403,10 @@ void vk_texture_shutdown(void) {
     by_key = (nvn_hmap){.klen = sizeof(TexKey)};
     by_addr = (nvn_hmap){.klen = 8};
     samplers = (nvn_hmap){.klen = sizeof(samp_par)};
+    desc_gone++;
     for (uint32_t i = 0; i < descriptors.cap; i++) free(descriptors.vals[i]);
     free(descriptors.keys), free(descriptors.vals);
     descriptors = (nvn_hmap){.klen = sizeof(VkDescKey)};
-    memset(desc_hit, 0, sizeof desc_hit);
     nreleased = 0;
     rel_head = rel_tail = NULL;
     unlock();

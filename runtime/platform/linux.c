@@ -462,6 +462,50 @@ int plat_thread_priority_get(void) {
          : PLAT_PRIO_TIME_CRITICAL;
 }
 
+// ---- plat_clock_hold: the processor's own clock control (amd_pstate, intel_pstate) lowers the clock of a core that is
+// busy only part of the time, so work that comes in pieces runs slower than it could. A SCHED_IDLE thread on that core
+// keeps it busy in the gaps and gives way at once when anything else is ready there. No setting of the system changes.
+static struct { int started, cpu; uint64_t until; } hold;
+
+static void hold_main(void *arg) {
+    (void)arg;
+    struct sched_param none = {0};
+    if (sched_setscheduler(0, SCHED_IDLE, &none)) return;   // never spin at the normal class
+    int at = -1;
+    for (;;) {
+        if (plat_now_ns() >= __atomic_load_n(&hold.until, __ATOMIC_ACQUIRE)) {
+            plat_sleep_ms(20);
+            continue;
+        }
+        int cpu = __atomic_load_n(&hold.cpu, __ATOMIC_RELAXED);
+        if (cpu != at) {
+            cpu_set_t set;
+            CPU_ZERO(&set);
+            CPU_SET(cpu, &set);
+            if (sched_setaffinity(0, sizeof set, &set)) {   // a processor this process may not use: try again later
+                plat_sleep_ms(20);
+                continue;
+            }
+            at = cpu;
+        }
+        for (int i = 0; i < 1000; i++) plat_pause();
+    }
+}
+
+int plat_clock_hold_can(void) { return 1; }
+
+void plat_clock_hold(int on) {
+    if (!on) {
+        if (__atomic_load_n(&hold.until, __ATOMIC_RELAXED)) __atomic_store_n(&hold.until, 0, __ATOMIC_RELEASE);
+        return;
+    }
+    int cpu = sched_getcpu();
+    if (cpu < 0 || cpu >= CPU_SETSIZE) return;
+    __atomic_store_n(&hold.cpu, cpu, __ATOMIC_RELAXED);
+    __atomic_store_n(&hold.until, plat_now_ns() + 250000000ull, __ATOMIC_RELEASE);
+    if (!__atomic_exchange_n(&hold.started, 1, __ATOMIC_ACQ_REL)) plat_thread_spawn(hold_main, NULL, "clock hold", 0);
+}
+
 void plat_yield(void) { sched_yield(); }
 
 // ---- time

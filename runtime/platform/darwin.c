@@ -408,6 +408,9 @@ void plat_thread_set_priority(PlatThread *t, int prio) {
     if (want > own) t->qos = pthread_override_qos_class_start_np(t->t, want, 0);
 }
 
+int plat_clock_hold_can(void) { return 0; }
+void plat_clock_hold(int on) { (void)on; }
+
 int plat_thread_priority_get(void) {
     qos_class_t q = QOS_CLASS_DEFAULT;
     int rel = 0;

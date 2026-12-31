@@ -19,6 +19,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "cfg.h"
 #include "host.h"
 #include "nvn_api.h"
 #include "vk.h"
@@ -53,6 +54,7 @@ static struct {
     int ncol, ccol;
     Reg *reg;                   // merged, sorted by lo, disjoint
     int nreg, creg;
+    int last_reg;               // one-entry cache of the last hit index in reg (-1: none)
     Wrote *wr;                  // GPU writes of submissions not known to be complete
     int nwr, cwr;
     // since the last summary
@@ -235,7 +237,7 @@ static void summary(void) {
 
 void vk_usnap_begin(const uint64_t *handles, int n, uint64_t fence) {
     if (!U.mode) U.mode = rt_knob("UBO_SNAPSHOT", "1") + 1;   // stored +1: 0 is "not read yet"
-    U.on = 0, U.fence = fence, U.gen++;
+    U.on = 0, U.fence = fence, U.gen++, U.cpu_used = 0, U.last_reg = -1;
     summary();
     if (!RT_KNOB_ON(U.mode - 1)) {
         U.off_subs++;
@@ -303,7 +305,7 @@ void vk_usnap_begin(const uint64_t *handles, int n, uint64_t fence) {
 
 void vk_usnap_end(uint64_t fence) {
     if (U.arena) vk_completion_add(fence, arena_done, U.arena), U.arena = NULL;
-    U.on = 0, U.gen++;
+    U.on = 0, U.gen++, U.cpu_used = 0, U.last_reg = -1;
 }
 
 // First region whose end is above a.
@@ -317,12 +319,34 @@ static int first_above(uint64_t a) {
     return lo;
 }
 
-int vk_usnap_find(uint64_t addr, uint64_t n, uint64_t align, VkDescriptorBufferInfo *out) {
-    if (!U.on || !n) return 0;
-    int i = first_above(addr);
-    if (i >= U.nreg) return 0;
+static const Reg *usnap_lookup(uint64_t addr, uint64_t n) {
+    if (!U.on || !n) return NULL;
+    int i = U.last_reg;
+    if (i >= 0 && i < U.nreg) {
+        const Reg *r = &U.reg[i];
+        if (!r->dropped && addr >= r->lo && addr < r->hi && n <= r->hi - addr) {
+            static int rcheck = -1;
+            if (rcheck < 0) {
+                const char *e = cfg_get("TOTK_RESOLVE_CHECK");
+                rcheck = e && *e && strcmp(e, "0");
+            }
+            if (rcheck && first_above(addr) != i)
+                rt_fatal("vk_usnap: cached region %d disagrees with lookup %d for %#llx+%#llx",
+                         i, first_above(addr), (unsigned long long)addr, (unsigned long long)n);
+            return r;
+        }
+    }
+    i = first_above(addr);
+    if (i >= U.nreg) return NULL;
     const Reg *r = &U.reg[i];
-    if (r->dropped || addr < r->lo || addr + n > r->hi) return 0;
+    if (r->dropped || addr < r->lo || addr >= r->hi || n > r->hi - addr) return NULL;
+    U.last_reg = i;
+    return r;
+}
+
+int vk_usnap_find(uint64_t addr, uint64_t n, uint64_t align, VkDescriptorBufferInfo *out) {
+    const Reg *r = usnap_lookup(addr, n);
+    if (!r) return 0;
     uint64_t off = r->off + (addr - r->lo);
     if (off % align) return 0;
     *out = (VkDescriptorBufferInfo){U.arena->buf, off, n};
@@ -365,7 +389,10 @@ void vk_usnap_drop(uint64_t addr, uint64_t n) {
     U.wr[U.nwr++] = (Wrote){addr, addr + n, U.fence};
     if (!U.on) return;
     for (int i = first_above(addr); i < U.nreg && U.reg[i].lo < addr + n; i++)
-        if (!U.reg[i].dropped) U.reg[i].dropped = 1, U.drops++, U.gen++;
+        if (!U.reg[i].dropped) {
+            U.reg[i].dropped = 1, U.drops++, U.gen++;
+            if (i == U.last_reg) U.last_reg = -1;
+        }
 }
 
 // A GPU write of the replay that later submissions must not snapshot before it completes, without dropping this

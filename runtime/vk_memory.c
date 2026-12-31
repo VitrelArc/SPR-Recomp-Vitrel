@@ -21,6 +21,7 @@
 #include "nvn_pool_index.h"
 #include "vk.h"
 #include "mirror_diff_spv.h"
+#include "wb_merge.h"
 #include "platform/platform.h"
 
 // Timestamps for the tracking cost, in ns; qpc_ms converts.
@@ -67,6 +68,7 @@ typedef struct PoolRec {
     uint8_t *smap;                     // its mapping; offsets as in buf (from import_lo)
     uint32_t sgen;                     // gen_lock: every page write stamped up to this generation is in the shadow
     volatile uint8_t stouched;         // on the touched list: the GPU may use it in the submission being recorded
+    uint8_t suntracked;                // last shadow sync could not distinguish the CPU's dirty pages
 } PoolRec;
 
 static void mirror_forget(PoolRec *r);   // pool_lock exclusive: off the mirrored list
@@ -532,6 +534,12 @@ static _Thread_local ResolveHit rhit[RHIT_SLOTS];
 
 static ResolveHit *rhit_slot(uint64_t addr) { return &rhit[(addr >> 12 ^ addr >> 21) & (RHIT_SLOTS - 1)]; }
 
+// The same by the 1 MiB block of the address, asked when the page's slot misses: a frame's draws read more pages than
+// there are slots, but few pools.
+#define RHIT_BIG 64
+static _Thread_local ResolveHit rhit_big[RHIT_BIG];
+static ResolveHit *rhit_big_slot(uint64_t addr) { return &rhit_big[(addr >> 20 ^ addr >> 27) & (RHIT_BIG - 1)]; }
+
 static int resolve_check_on(void) {
     static int on = -1;
     if (on < 0) {
@@ -644,6 +652,7 @@ int vk_mem_resolve(uint64_t addr, uint64_t size, VkMemSpan *out) {
     memset(out, 0, sizeof *out);
     uint64_t g = __atomic_load_n(&pool_gen, __ATOMIC_ACQUIRE), end = addr + size;
     const ResolveHit *h = rhit_slot(addr);
+    if (h->gen != g || addr < h->lo || end > h->hi) h = rhit_big_slot(addr);
     if (end >= addr && h->gen == g && addr >= h->lo && end <= h->hi) {
         out->buffer = h->buf;
         out->offset = addr - h->base;
@@ -679,6 +688,7 @@ static int resolve_locked(uint64_t addr, uint64_t size, VkMemSpan *out) {
             h->lo = e->lo, h->hi = e->hi, h->buf = r->buf, h->cls = rec_class(r);
             if (r->kind == POOL_IMPORT) h->base = r->import_lo, h->end = r->import_hi, h->alloc = NULL, h->pool = r;
             else h->base = r->lo, h->end = r->lo + r->size, h->alloc = r->alloc, h->pool = NULL;
+            *rhit_big_slot(addr) = *h;
         }
     }
     if (r && r->kind == POOL_IMPORT && r->buf) {
@@ -717,11 +727,11 @@ static int resolve_locked(uint64_t addr, uint64_t size, VkMemSpan *out) {
     return ok;
 }
 
-uint64_t vk_mem_map_gen(void) { return __atomic_load_n(&pool_gen, __ATOMIC_ACQUIRE); }
-
 uint64_t vk_mem_gen(void) {
     return __atomic_load_n(&pool_gen, __ATOMIC_ACQUIRE) + __atomic_load_n(&mirror_gen, __ATOMIC_ACQUIRE);
 }
+
+uint64_t vk_mem_pool_gen(void) { return __atomic_load_n(&pool_gen, __ATOMIC_ACQUIRE); }
 
 int vk_mem_class_of(uint64_t addr) {
     VkMemSpan m;
@@ -894,6 +904,15 @@ static uint32_t *fcand;                       // gen_lock: regions to try at the
 static int nfcand, cfcand;
 static uint64_t n_frz_refused;                // gen_lock: candidates mem_freeze refused
 
+// gen_lock held. Both texture snapshots and buffer uploads can notice idle regions. A partial pool query
+// suffices for candidacy: freeze_pass checks the entire region after protecting it.
+static inline void freeze_candidate(uint64_t j) {
+    if (!freeze_idle || ww_ep - reg_last[j] < (uint32_t)freeze_idle || ww_ep - reg_tried[j] < (uint32_t)freeze_idle) return;
+    reg_tried[j] = ww_ep;
+    if (nfcand == cfcand) grow((void **)&fcand, &cfcand, sizeof *fcand);
+    fcand[nfcand++] = (uint32_t)j;
+}
+
 static uint32_t *gen_slot(uint64_t page_addr, int create) {
     uint64_t ci = page_addr >> GEN_CHUNK_SHIFT;
     if (ci >= GEN_CHUNKS) return NULL;
@@ -991,12 +1010,7 @@ static uint64_t snap_regions(uint64_t r0, uint64_t r1, uint32_t epoch) {
         calls++;
         for (uint64_t j = r; j <= k; j++) {
             snap_at[j] = epoch, snap_untracked[j] = (uint8_t)!tracked;
-            if (tracked && freeze_idle && ww_ep - reg_last[j] >= (uint32_t)freeze_idle &&
-                ww_ep - reg_tried[j] >= (uint32_t)freeze_idle) {
-                reg_tried[j] = ww_ep;
-                if (nfcand == cfcand) grow((void **)&fcand, &cfcand, sizeof *fcand);
-                fcand[nfcand++] = (uint32_t)j;
-            }
+            if (tracked) freeze_candidate(j);
         }
         r = k + 1;
     }
@@ -1115,7 +1129,20 @@ static int query_stamp(uint64_t lo, uint64_t hi, uint32_t g) {
 //   their sunlight for a frame (translucent dark blocks flickering in every scene; gone with these ranges copied).
 // TOTK_SHADOW=1/0 forces the mode on or off; the default is on for Linux, off where importing is cheap (Windows, and
 // MoltenVK, which imports host memory without Linux's write-watch and page re-protection).
-typedef struct { uint64_t lo, hi; } SRange;
+// The bytes the CPU writes into such a range between the submission and the fence stay (wb_merge.h): the shadow's bytes as
+// of the submission (base) tell them from the GPU's. The game steps that run beside the GPU (TOTK_LOGIC_OVERLAP) set new
+// particles in buffers whose old ones a compute shader still moves: 1,570 of 38,902 write-backs in the camp on a Steam
+// Deck took such words back. DKB_WB_BASE=0 diagnoses the page-level fallback without a word base.
+typedef struct {
+    uint64_t lo, hi;
+    const void *owner;   // the completion record, stable even when the pending array moves
+    const PoolRec *pool;  // until its submission's sync
+    uint8_t *base;        // from that sync on: the first blen bytes of the shadow before the GPU ran; NULL: none
+    uint8_t *guest;       // the same bytes of guest memory, where a GPU write was pending over them; NULL: equal to base
+    uint64_t blen, serial, span, activation;
+    WbStripe stripe;
+    int round_end;
+} SRange;
 static PlatMutex shadow_lock = PLAT_MUTEX_INIT;   // after pool_lock; before gen_lock
 static PoolRec **stouch;                          // shadow_lock: pools resolved since the last sync
 static int nstouch, cstouch;
@@ -1123,61 +1150,86 @@ static SRange *spend;                             // shadow_lock: GPU writes sub
 static int nspend, cspend;
 static SRange *snew;                              // shadow_lock: GPU writes recorded for the submission being recorded
 static int nsnew, csnew;
-static SRange *sblocked;                          // shadow_lock: sorted union of spend, rebuilt when it changes
+static WbStripe *sblocked;                        // shadow_lock: sorted union of spend, rebuilt when it changes
 static int nsblocked, csblocked, spend_dirty;
 static int64_t s_live_n, s_live_bytes;            // shadow_lock
 static uint64_t s_syncs, s_copied, s_queries, s_untracked, s_wb_bytes, s_ticks;   // shadow_lock: since the last log
 static uint64_t s_wb_cmp;   // write-back: bytes compared (shadow_lock, since the last log)
-// Narrowed write-back. Splatoon Raiders' tile shaders bind a 53 MiB span (a storage binding of unknown size reaches the
-// end of its pool, vk_exec_draw.c ssbo_info) and write only its first ~1.6 MiB; comparing all of it against the shadow
-// cost 4.3 ms of the completion thread a frame (and two 53 MiB streams of memory bandwidth). A span of WB_NARROW_MIN or
-// more learns the end of the bytes that ever differed (hwm) and compares up to hwm plus a margin; every WB_FULL_EVERY-th
-// write-back of it compares all of it, and a difference found beyond the narrowed end raises hwm (logged). Bytes the
-// GPU wrote past it reach guest memory up to WB_FULL_EVERY - 1 write-backs late; the GPU itself reads the shadow and
-// sees them at once. DKB_WB_NARROW=0: compare every span whole, as before.
+static uint64_t s_wb_kept;  // write-back: pages where words of the CPU stayed (shadow_lock, since the last log)
+static uint64_t s_activation, s_wb_rebased;
+// Raiders' tile shaders bind 53 MiB (vk_exec_draw.c ssbo_info) and usually write only the first few MiB. Keep a
+// word base for the learned extent plus a margin and check one stripe of the rest per write-back. A GPU change
+// there can arrive up to seven write-backs late. Without a base, a CPU write anywhere on its page wins the whole
+// page, even at an upload before the stripe comes around. This can discard another word the GPU changed. Both
+// counters are upper bounds: a differing page may have only CPU writes. DKB_WB_UPLOAD=1 checks uploads too, at
+// the cost of comparing every dirty page in the tail. DKB_WB_NARROW=0 keeps a base for the whole span each time.
+static uint64_t s_tail_kept, s_tail_upload, s_tail_high;
+static int wb_upload;
 // The extent also comes back down (wb_decay). A transition that writes the whole span once (a level load clearing it)
 // raised hwm to the span's size for good, and every later write-back compared all 53 MiB again: SPR issue #46 measured
-// 35 fps against 55 once it came down. Each whole compare sees the true extent, so after WB_DECAY_FULLS whole compares
-// whose largest extent is at most half of hwm, hwm drops to that extent; growth is found as before, by the next whole
-// compare. DKB_WB_DECAY=0 keeps hwm at its maximum.
+// 35 fps against 55 once it came down. Count the peak over WB_DECAY_FULLS rounds of stripes, including all the
+// intervening prefix comparisons. DKB_WB_DECAY=0 keeps hwm at its maximum.
 #define WB_NARROW_MIN (8ull << 20)
-#define WB_FULL_EVERY 8
+#define WB_CPU_LIMIT (8ull << 20)
 #define WB_DECAY_FULLS 8
 #define WB_SPANS 16
-typedef struct { uint64_t addr, size, hwm, n, peak, fulls; } WbSpan;
+typedef struct { uint64_t addr, size, serial, id, used, hwm, peak; unsigned next, fulls; int learned; } WbSpan;
 static WbSpan wb_span[WB_SPANS];
+static uint64_t wb_clock;
 static int wb_narrow = -1, wb_decay_on = -1, nwb_span;
 static volatile int64_t s_wb_grew, s_wb_shrank;   // extent changes logged
 
-// shadow_lock held: how many bytes of [addr, addr+size) this write-back compares.
-static uint64_t wb_limit(uint64_t addr, uint64_t size, WbSpan **out) {
-    *out = NULL;
-    if (wb_narrow < 0) wb_narrow = !(getenv("DKB_WB_NARROW") && !strcmp(getenv("DKB_WB_NARROW"), "0"));
-    if (!wb_narrow || size < WB_NARROW_MIN) return size;
-    WbSpan *sp = NULL;
-    for (int i = 0; i < nwb_span; i++)
-        if (wb_span[i].addr == addr && wb_span[i].size == size) { sp = &wb_span[i]; break; }
-    if (!sp) {
-        int i = nwb_span < WB_SPANS ? nwb_span++ : (int)(addr >> 12) % WB_SPANS;   // full: replace one
-        wb_span[i] = (WbSpan){addr, size, 0, 0, 0, 0};
-        sp = &wb_span[i];
-    }
-    *out = sp;
-    if (sp->n++ % WB_FULL_EVERY == 0) return size;   // the first and every WB_FULL_EVERY-th: whole
-    uint64_t margin = sp->hwm / 2 > (256u << 10) ? sp->hwm / 2 : (256u << 10);
-    uint64_t lim = (sp->hwm + margin + 4095) & ~4095ull;
-    return lim < size ? lim : size;
+// The part of a span a narrowed write-back compares: up to hwm plus a margin.
+static uint64_t wb_extent(const WbSpan *sp, uint64_t hwm) {
+    uint64_t margin = hwm / 2 > (256u << 10) ? hwm / 2 : (256u << 10);
+    uint64_t lim = ((sp->addr + hwm + margin + 4095) & ~4095ull) - sp->addr;
+    return lim < sp->size ? lim : sp->size;
 }
 
-// shadow_lock held: a whole compare of sp found its last differing byte at last (0: none); lowers hwm (see above).
-static void wb_decay(WbSpan *sp, uint64_t last) {
+// Choose both parts before submission. Completion may find a larger extent or an entirely different span in
+// this slot. Only the matching lifetime may learn from the result.
+static uint64_t wb_plan(SRange *p) {
+    uint64_t addr = p->lo, size = p->hi - addr;
+    if (size < WB_NARROW_MIN || p->pool->suntracked) return size;
+    if (wb_narrow < 0) {
+        wb_narrow = !(getenv("DKB_WB_NARROW") && !strcmp(getenv("DKB_WB_NARROW"), "0"));
+        wb_upload = getenv("DKB_WB_UPLOAD") && !strcmp(getenv("DKB_WB_UPLOAD"), "1");
+    }
+    if (!wb_narrow) return size;
+    uint64_t now = ++wb_clock;
+    WbSpan *sp = NULL;
+    for (int i = 0; i < nwb_span; i++)
+        if (wb_span[i].addr == addr && wb_span[i].size == size && wb_span[i].serial == p->serial) { sp = &wb_span[i]; break; }
+    if (!sp) {
+        // Recreated pools leave old serials here. Evict the least recently activated span so aligned live
+        // bindings cannot keep displacing each other and taking a full base on every submission.
+        if (nwb_span < WB_SPANS) sp = &wb_span[nwb_span++];
+        else {
+            sp = &wb_span[0];
+            for (int i = 1; i < nwb_span; i++)
+                if (wb_span[i].used < sp->used) sp = &wb_span[i];
+        }
+        *sp = (WbSpan){.addr = addr, .size = size, .serial = p->serial, .id = now};
+    }
+    sp->used = now;
+    p->span = sp->id;
+    if (!sp->learned) return p->round_end = 1, size;
+    uint64_t n = wb_extent(sp, sp->hwm);
+    if (n == size) return sp->next = 0, p->round_end = 1, size;
+    p->stripe = wb_stripe(addr, size, n, sp->next);
+    sp->next = (sp->next + 1) % WB_STRIPES;
+    p->round_end = !sp->next;
+    return n;
+}
+
+static void wb_decay(WbSpan *sp, uint64_t last, int round_end) {
     if (wb_decay_on < 0) wb_decay_on = !(getenv("DKB_WB_DECAY") && !strcmp(getenv("DKB_WB_DECAY"), "0"));
     if (!wb_decay_on) return;
     if (last > sp->peak) sp->peak = last;
-    if (++sp->fulls % WB_DECAY_FULLS) return;
+    if (!round_end || ++sp->fulls % WB_DECAY_FULLS) return;
     if (sp->peak <= sp->hwm / 2) {
         if (plat_inc64(&s_wb_shrank) <= 16)
-            rt_log("mem: narrowed write-back of %#llx+%llu KiB: written extent %llu -> %llu KiB after %d whole compares",
+            rt_log("mem: narrowed write-back of %#llx+%llu KiB: written extent %llu -> %llu KiB after %d rounds",
                    (unsigned long long)sp->addr, (unsigned long long)(sp->size >> 10), (unsigned long long)(sp->hwm >> 10),
                    (unsigned long long)(sp->peak >> 10), WB_DECAY_FULLS);
         sp->hwm = sp->peak;
@@ -1230,12 +1282,14 @@ static void shadow_forget(PoolRec *r) {
     plat_mutex_lock(&shadow_lock);
     for (int i = 0; i < nstouch; i++)
         if (stouch[i] == r) { stouch[i] = stouch[--nstouch]; break; }
+    for (int i = 0; i < nsnew; i++)
+        if (snew[i].pool == r) snew[i].pool = NULL;
     s_live_n--, s_live_bytes -= (int64_t)(r->import_hi - r->import_lo);
     plat_mutex_unlock(&shadow_lock);
 }
 
 static int shadow_range_cmp(const void *x, const void *y) {
-    const SRange *a = x, *b = y;
+    const WbStripe *a = x, *b = y;
     return a->lo < b->lo ? -1 : a->lo > b->lo ? 1 : a->hi < b->hi ? -1 : a->hi > b->hi;
 }
 
@@ -1245,12 +1299,12 @@ static void shadow_blocked_update(void) {
     if (!spend_dirty) return;
     while (csblocked < nspend) grow((void **)&sblocked, &csblocked, sizeof *sblocked);
     if (nspend) {
-        memcpy(sblocked, spend, (size_t)nspend * sizeof *spend);
+        for (int i = 0; i < nspend; i++) sblocked[i] = (WbStripe){spend[i].lo, spend[i].hi};
         qsort(sblocked, (size_t)nspend, sizeof *sblocked, shadow_range_cmp);
     }
     nsblocked = 0;
     for (int i = 0; i < nspend; i++) {
-        SRange r = sblocked[i];
+        WbStripe r = sblocked[i];
         if (nsblocked && r.lo <= sblocked[nsblocked - 1].hi) {
             if (r.hi > sblocked[nsblocked - 1].hi) sblocked[nsblocked - 1].hi = r.hi;
         } else sblocked[nsblocked++] = r;
@@ -1258,7 +1312,29 @@ static void shadow_blocked_update(void) {
     spend_dirty = 0;
 }
 
-// shadow_lock held: copy guest [a, b) except for bytes a pending GPU write will replace at its fence.
+static void shadow_upload(PoolRec *r, uint64_t a, uint64_t b) {
+    if (wb_upload) for (int i = 0; i < nwb_span; i++) {
+        const WbSpan *sp = &wb_span[i];
+        if (!sp->learned || sp->serial != r->storage_serial) continue;
+        uint64_t lo = sp->addr + wb_extent(sp, sp->hwm), hi = sp->addr + sp->size;
+        if (lo < a) lo = a;
+        if (hi > b) hi = b;
+        while (lo < hi) {
+            uint64_t end = (lo | 4095) + 1;
+            if (end > hi) end = hi;
+            if (memcmp(r->smap + (lo - r->import_lo), (const void *)(uintptr_t)lo, end - lo)) {
+                s_tail_upload++;
+                if (end - sp->addr > s_tail_high) s_tail_high = end - sp->addr;
+            }
+            lo = end;
+        }
+    }
+    memcpy(r->smap + (a - r->import_lo), (const void *)(uintptr_t)a, b - a);
+    s_copied += b - a;
+}
+
+// shadow_lock and gen_lock held. The query consumed the write watch even for bytes blocked by earlier submissions.
+// Give those dirty pages a stamp newer than sgen at every skip, until a sync can actually upload them.
 static void shadow_copy(PoolRec *r, uint64_t a, uint64_t b) {
     int lo = 0, hi = nsblocked;
     while (lo < hi) {
@@ -1267,18 +1343,12 @@ static void shadow_copy(PoolRec *r, uint64_t a, uint64_t b) {
         else hi = mid;
     }
     for (int i = lo; i < nsblocked && sblocked[i].lo < b; i++) {
-        if (sblocked[i].lo > a) {
-            uint64_t end = sblocked[i].lo < b ? sblocked[i].lo : b;
-            memcpy(r->smap + (a - r->import_lo), (const void *)(uintptr_t)a, end - a);
-            s_copied += end - a;
-        }
+        if (sblocked[i].lo > a) shadow_upload(r, a, sblocked[i].lo), a = sblocked[i].lo;
+        stamp_range(a & ~4095ull, sblocked[i].hi < b ? sblocked[i].hi : b, ++gen_now);
         if (sblocked[i].hi >= b) return;
         if (sblocked[i].hi > a) a = sblocked[i].hi;
     }
-    if (a < b) {
-        memcpy(r->smap + (a - r->import_lo), (const void *)(uintptr_t)a, b - a);
-        s_copied += b - a;
-    }
+    if (a < b) shadow_upload(r, a, b);
 }
 
 // shadow_lock and gen_lock held: stamps the pool's written pages and copies those newer than its shadow.
@@ -1293,10 +1363,13 @@ static void shadow_sync_pool(PoolRec *r) {
         while (b < hi && !mem_frozen(b)) b = b + (1ull << REG_SHIFT) < hi ? b + (1ull << REG_SHIFT) : hi;
         s_queries++;
         if (!query_stamp(a, b, g)) tracked = 0;
+        else if (freeze_idle)
+            for (uint64_t j = a >> REG_SHIFT; j <= (b - 1) >> REG_SHIFT; j++) freeze_candidate(j);
         a = b;
     }
     uint32_t since = r->sgen;
     r->sgen = gen_now;
+    r->suntracked = !tracked;
     if (!tracked) {   // nothing tells which pages changed: all of them
         s_untracked++;
         shadow_copy(r, lo, hi);
@@ -1324,9 +1397,69 @@ static void shadow_sync_pool(PoolRec *r) {
     if (run) shadow_copy(r, run, hi);
 }
 
+// shadow_lock held. Reuse the common power-of-two sizes for both snapshots. Idle buffers hold their own
+// links. Bound the total and return one-off large allocations (including a new 53 MiB span) to the allocator.
+#define WB_SPARE_BYTES (16ull << 20)
+typedef struct WbSpare { struct WbSpare *next; } WbSpare;
+static WbSpare *wb_spare[24];   // by log2 of capacity, through 8 MiB
+static uint64_t wb_spare_bytes;
+
+static unsigned wb_bin(uint64_t n) {
+    return n <= 64 ? 6 : 64u - (unsigned)__builtin_clzll(n - 1);
+}
+
+static uint8_t *wb_take(uint64_t n) {
+    unsigned i = wb_bin(n);
+    if (i < sizeof wb_spare / sizeof *wb_spare) {
+        n = 1ull << i;
+        WbSpare *p = wb_spare[i];
+        if (p) {
+            wb_spare[i] = p->next;
+            wb_spare_bytes -= n;
+            return (uint8_t *)p;
+        }
+    }
+    uint8_t *p = malloc(n);
+    if (!p) rt_fatal("mem: out of memory (write-back base)");
+    return p;
+}
+
+static void wb_put(uint8_t *buf, uint64_t n) {
+    if (!buf) return;
+    unsigned i = wb_bin(n);
+    if (i >= sizeof wb_spare / sizeof *wb_spare || wb_spare_bytes + (1ull << i) > WB_SPARE_BYTES) {
+        free(buf);
+        return;
+    }
+    WbSpare *p = (WbSpare *)buf;
+    p->next = wb_spare[i];
+    wb_spare[i] = p;
+    wb_spare_bytes += 1ull << i;
+}
+
 // shadow_lock held, after the sync of a submission: the GPU writes it recorded block the CPU copies from now on.
 static void shadow_activate(void) {
     if (!nsnew) return;
+    static int on = -1;
+    if (on < 0) on = !(getenv("DKB_WB_BASE") && !strcmp(getenv("DKB_WB_BASE"), "0"));
+    int before = nspend;   // the writes of earlier submissions: the sync left their bytes out of the shadow
+    s_activation++;
+    for (int i = 0; i < nsnew; i++) {
+        SRange *p = &snew[i];
+        p->activation = s_activation;
+        if (!p->pool) continue;
+        uint64_t n = p->blen = wb_plan(p);
+        if (on) {
+            p->base = wb_take(n);
+            memcpy(p->base, p->pool->smap + (p->lo - p->pool->import_lo), n);
+        }
+        for (int k = 0; p->base && !p->guest && k < before; k++)
+            if (spend[k].lo < p->lo + n && spend[k].hi > p->lo) {
+                p->guest = wb_take(n);
+                memcpy(p->guest, (const void *)(uintptr_t)p->lo, n);
+            }
+        p->pool = NULL;
+    }
     while (cspend < nspend + nsnew) grow((void **)&spend, &cspend, sizeof *spend);
     memcpy(spend + nspend, snew, (size_t)nsnew * sizeof *snew);
     nspend += nsnew, nsnew = 0;
@@ -1350,57 +1483,182 @@ void vk_mem_shadow_sync(void) {
     plat_mutex_unlock(&shadow_lock);
 }
 
-void vk_mem_gpu_pending(uint64_t addr, uint64_t size) {
+void vk_mem_gpu_pending(uint64_t addr, uint64_t size, const void *owner) {
     if (!shadow_on || !size) return;
+    plat_mutex_lock_shared(&pool_lock);
+    const pidx_ent *e = pidx_find(&pool_index, addr, size);
+    const PoolRec *r = e ? e->buf : NULL;
+    if (r && (!r->smap || addr < r->import_lo || addr + size > r->import_hi)) r = NULL;
     plat_mutex_lock(&shadow_lock);
     if (nsnew == csnew) grow((void **)&snew, &csnew, sizeof *snew);
-    snew[nsnew++] = (SRange){addr, addr + size};   // blocks from its submission's sync on (shadow_activate)
+    snew[nsnew++] = (SRange){.lo = addr, .hi = addr + size, .owner = owner, .pool = r, .serial = r ? r->storage_serial : 0};
     plat_mutex_unlock(&shadow_lock);
+    plat_mutex_unlock_shared(&pool_lock);
 }
 
-void vk_gpu_written(uint64_t addr, uint64_t size) {
-    int wrote_back = 0;   // shadow storage: guest memory now equals the shadow over the range
+// shadow_lock held: guest memory got the shadow's bytes of [addr, addr+n), a GPU write that is done. Later submissions
+// still pending over them took their base before that, and must not see these bytes as writes of the CPU. was: guest
+// memory before this write-back, to tell the words it stored from those that stayed.
+static void wb_rebase(const SRange *self, uint64_t addr, const uint8_t *src, const uint8_t *was, uint64_t n,
+                      const uint8_t *kept_guest) {
+    for (int i = 0; i < nspend; i++) {
+        SRange *p = &spend[i];
+        if (p == self || !p->base) continue;
+        uint64_t a = addr > p->lo ? addr : p->lo, b = addr + n < p->lo + p->blen ? addr + n : p->lo + p->blen;
+        if (a >= b) continue;
+        // A later submission may already have written the shared shadow. Rebasing on that value can hide
+        // its write after a CPU reset. Count exposed words per later base, even when the GPU has yet to run.
+        if (kept_guest && p->activation > self->activation)
+            s_wb_rebased += wb_rebased_words(was, src, kept_guest, n, a - addr, b - addr);
+        memcpy(p->base + (a - p->lo), src + (a - addr), b - a);
+        for (uint64_t x = a; p->guest && x < b; x++) {
+            uint8_t now = *(const uint8_t *)(uintptr_t)x;
+            // A CPU store since the copy must not become part of the later submission's guest base.
+            if (now != was[x - addr] && now == src[x - addr]) p->guest[x - p->lo] = now;
+        }
+    }
+}
+
+uint64_t vk_mem_wb_rebased(void) {
+    plat_mutex_lock(&shadow_lock);
+    uint64_t n = s_wb_rebased;
+    plat_mutex_unlock(&shadow_lock);
+    return n;
+}
+
+// gen_lock held. A sync that left out blocked bytes renewed their stamp after advancing sgen.
+static int shadow_dirty(const PoolRec *r, uint64_t page) {
+    const uint32_t *st = gen_slot(page, 0);
+    return st && *st > r->sgen && gpu_gen[*st & (GPU_GEN_N - 1)] != *st;
+}
+
+// Without a base, only a page known clean since the last upload may take the GPU's bytes. Check both the
+// watch and the stamp: a texture check or another submit may already have consumed the watch.
+static int wb_page_dirty(const PoolRec *r, uint64_t page) {
+    plat_mutex_lock(&gen_lock);
+    int dirty = !query_stamp(page, page + 4096, ++gen_now) || shadow_dirty(r, page);
+    if (dirty) stamp_page(page, ++gen_now);
+    plat_mutex_unlock(&gen_lock);
+    return dirty;
+}
+
+// The stores below set the CPU write watch too. A later GPU write may already have changed the shadow again by
+// the time we clear it, so compare against the bytes used for the store. The mask marks kept words and prior CPU
+// writes to partial pages. A subsequent CPU change either shows in the comparison or leaves a fresh watch bit.
+// A real CPU write elsewhere on the page can still cause the next upload to replace a deferred GPU word.
+#define WB_BATCH 32
+static uint8_t wb_stored[WB_BATCH][4096];   // shadow_lock, consecutive guest pages
+static void wb_stamp(uint64_t first, unsigned count, uint32_t dirty) {
+    plat_mutex_lock(&gen_lock);
+    int tracked = ww_query(first, (uint64_t)count << 12) != UINT64_MAX;
+    uint32_t gpu = ++gen_now, cpu = ++gen_now;
+    gpu_gen[gpu & (GPU_GEN_N - 1)] = gpu;
+    for (unsigned i = 0; i < count; i++) {
+        uint64_t page = first + ((uint64_t)i << 12);
+        int changed = !tracked || (dirty & (1u << i)) || memcmp((const void *)(uintptr_t)page, wb_stored[i], 4096);
+        stamp_page(page, changed ? cpu : gpu);
+    }
+    plat_mutex_unlock(&gen_lock);
+}
+
+static void shadow_written(const PoolRec *r, const SRange *self, uint64_t addr, uint64_t size) {
+    const uint8_t *src = r->smap + (addr - r->import_lo);
+    uint8_t *dst = (uint8_t *)(uintptr_t)addr;
+    WbSpan *sp = NULL;
+    if (self && self->span) for (int i = 0; i < nwb_span; i++)
+        if (wb_span[i].id == self->span) { sp = &wb_span[i]; break; }
+    uint64_t first = 0, last = 0;
+    uint32_t dirty = 0;
+    unsigned count = 0;
+    uint64_t thawed = UINT64_MAX;
+    for (int part = 0; part < (self ? 2 : 1); part++) {
+        WbStripe range = part ? self->stripe : (WbStripe){0, self ? self->blen : size};
+        s_wb_cmp += range.hi - range.lo;
+        for (uint64_t o = range.lo, n; o < range.hi; o += n) {
+            uint64_t page = (addr + o) & ~4095ull;
+            n = page + 4096 - (addr + o);
+            if (n > range.hi - o) n = range.hi - o;
+            if (!memcmp(dst + o, src + o, n)) continue;
+            if (count && page != first + ((uint64_t)count << 12)) wb_stamp(first, count, dirty), count = 0;
+            if (!count) first = page, dirty = 0;
+            // mem_thaw holds a region writable for five seconds. Thawing the whole binding every frame
+            // would keep even the untouched tail of a large storage buffer out of the freeze pass.
+            if ((page >> REG_SHIFT) != thawed) {
+                mem_thaw(page, 4096);
+                thawed = page >> REG_SHIFT;
+            }
+            // Save both untouched edges before checking the watch. A CPU write before this snapshot is
+            // covered by the check, and a change after it by the full-page comparison in wb_stamp.
+            uint64_t skip = addr + o - page;
+            uint8_t *stored = wb_stored[count] + skip;
+            uint8_t was[4096];
+            if (n != 4096) memcpy(wb_stored[count], (const void *)(uintptr_t)page, 4096);
+            memcpy(was, n == 4096 ? dst + o : stored, n);
+            memcpy(stored, src + o, n);
+            int unbased = self && (part || !self->base);
+            int cpu = (unbased || n != 4096) && wb_page_dirty(r, page);
+            // A CPU-only change far into a large pool must not force a full base every frame.
+            if (unbased && cpu) {
+                s_tail_kept++;
+                if (sp && wb_extent(sp, o + n) <= WB_CPU_LIMIT) last = o + n;
+                continue;
+            }
+            const uint8_t *kept_guest = NULL;
+            last = o + n;
+            if (self && self->base && !part) {
+                const uint8_t *base = self->base + o, *guest = self->guest ? self->guest + o : base;
+                // Growth (or another binding) can cover a deferred GPU write before its stripe. It is already
+                // in the new shadow base. If the CPU never wrote this page, the guest still holds the old base.
+                if (nwb_span && memcmp(was, base, n) && !(n == 4096 ? wb_page_dirty(r, page) : cpu)) base = guest = was;
+                if (wb_merge(dst + o, stored, base, guest, n)) kept_guest = guest;
+            } else memcpy(dst + o, stored, n);   // clean tail or a synchronous probe
+            wb_rebase(self, addr + o, stored, was, n, kept_guest);
+            s_wb_bytes += n;
+            s_wb_kept += kept_guest != NULL;
+            if (kept_guest || cpu) dirty |= 1u << count;
+            if (++count == WB_BATCH) wb_stamp(first, count, dirty), count = 0;
+        }
+    }
+    if (count) wb_stamp(first, count, dirty);
+    if (!sp) return;
+    sp->learned = 1;
+    if (last > sp->hwm) {
+        uint64_t was = sp->hwm;
+        sp->hwm = last;
+        if (plat_inc64(&s_wb_grew) <= 16)
+            rt_log("mem: narrowed write-back of %#llx+%llu KiB: written extent %llu -> %llu KiB", (unsigned long long)addr,
+                   (unsigned long long)(size >> 10), (unsigned long long)(was >> 10), (unsigned long long)(last >> 10));
+    }
+    wb_decay(sp, last, self->round_end);
+}
+
+void vk_gpu_written(uint64_t addr, uint64_t size, const void *owner) {
     if (shadow_on && size) {
         plat_mutex_lock_shared(&pool_lock);
         const pidx_ent *e = pidx_find(&pool_index, addr, size);
         PoolRec *r = e ? e->buf : NULL;
         plat_mutex_lock(&shadow_lock);
-        if (r && r->smap && addr >= r->import_lo && addr + size <= r->import_hi) {
-            // Only the pages that differ are stored: a written storage binding is its whole bound range, mostly bytes
-            // the shader did not write (53 MiB a frame in Splatoon Raiders), and every stored page sets its write-watch
-            // bit, so the next sync (shadow_activate) copied the whole range back into the shadow, 2.3 ms a frame.
-            mem_thaw(addr, size);
-            const uint8_t *src = r->smap + (addr - r->import_lo);
-            uint8_t *dst = (uint8_t *)(uintptr_t)addr;
-            WbSpan *sp;
-            uint64_t lim = wb_limit(addr, size, &sp), last = 0;   // last: end of the last differing page
-            for (uint64_t o = 0; o < lim;) {
-                uint64_t n = 4096 - ((addr + o) & 4095);
-                if (n > lim - o) n = lim - o;
-                if (memcmp(dst + o, src + o, n)) {
-                    last = o + n;
-                    memcpy(dst + o, src + o, n), s_wb_bytes += n;
-                }
-                o += n;
-            }
-            if (sp && last > sp->hwm) {
-                uint64_t was = sp->hwm;
-                sp->hwm = last;
-                if (plat_inc64(&s_wb_grew) <= 16)
-                    rt_log("mem: narrowed write-back of %#llx+%llu KiB: written extent %llu -> %llu KiB", (unsigned long long)addr,
-                           (unsigned long long)(size >> 10), (unsigned long long)(was >> 10), (unsigned long long)(last >> 10));
-            }
-            if (sp && lim == size) wb_decay(sp, last);
-            wrote_back = 1;
-            s_wb_cmp += lim;
-        }
-        int found = 0;
+        SRange *self = NULL;
         for (int i = 0; i < nspend; i++)
-            if (spend[i].lo == addr && spend[i].hi == addr + size) { spend[i] = spend[--nspend], spend_dirty = 1, found = 1; break; }
-        for (int i = 0; !found && i < nsnew; i++)   // reported before its submission's sync (probes)
-            if (snew[i].lo == addr && snew[i].hi == addr + size) { snew[i] = snew[--nsnew]; break; }
+            if (spend[i].owner == owner && spend[i].lo == addr && spend[i].hi == addr + size) {
+                self = &spend[i];
+                break;
+            }
+        int shadow = r && r->smap && addr >= r->import_lo && addr + size <= r->import_hi;
+        if (shadow && (self ? self->serial == r->storage_serial : !owner)) shadow_written(r, self, addr, size);
+        if (self) {
+            wb_put(self->base, self->blen), wb_put(self->guest, self->blen);
+            *self = spend[--nspend], spend_dirty = 1;
+        } else {   // reported before its submission's sync (probes)
+            for (int i = 0; i < nsnew; i++)
+                if (snew[i].owner == owner && snew[i].lo == addr && snew[i].hi == addr + size) {
+                    snew[i] = snew[--nsnew];
+                    break;
+                }
+        }
         plat_mutex_unlock(&shadow_lock);
         plat_mutex_unlock_shared(&pool_lock);
+        if (shadow) return;
     }
     if (!size || nvn_gpu_only(addr)) return;
     uint64_t lo = addr & ~0xfffull, hi = (addr + size + 0xfff) & ~0xfffull;
@@ -1424,7 +1682,7 @@ void vk_gpu_written(uint64_t addr, uint64_t size) {
     }
     plat_mutex_lock(&gen_lock);
     uint32_t g = ++gen_now, g_cpu = 0;
-    if (r || wrote_back) gpu_gen[g & (GPU_GEN_N - 1)] = g;
+    if (r) gpu_gen[g & (GPU_GEN_N - 1)] = g;
     for (uint64_t a = lo; a < hi; a += 1ull << GEN_PAGE_SHIFT) {
         if (r) {
             const uint32_t *cur = gen_slot(a, 0);
@@ -1443,11 +1701,16 @@ static void shadow_log(uint64_t frame) {
     if (!shadow_on) return;
     plat_mutex_lock(&shadow_lock);
     rt_log("mem: shadow at frame %llu: %lld pools %.1f MiB; since the last: %llu pool syncs, %llu queries, %.1f MiB "
-           "copied in (%llu untracked), %.1f MiB written back (%.1f MiB compared), %.2f ms, %d GPU writes pending",
+           "copied in (%llu untracked), %.1f MiB written back (%.1f MiB compared, %llu pages kept words of the CPU), %.2f ms, %d GPU writes pending, "
+           "%llu tail pages kept, tail upload check %s: %llu different pages through %llu KiB, %llu kept CPU words rebased",
            (unsigned long long)frame, (long long)s_live_n, s_live_bytes / 1048576.0, (unsigned long long)s_syncs,
            (unsigned long long)s_queries, s_copied / 1048576.0, (unsigned long long)s_untracked, s_wb_bytes / 1048576.0, s_wb_cmp / 1048576.0,
-           qpc_ms(s_ticks), nspend);
-    s_syncs = s_queries = s_copied = s_untracked = s_wb_bytes = s_wb_cmp = s_ticks = 0;
+           (unsigned long long)s_wb_kept, qpc_ms(s_ticks), nspend, (unsigned long long)s_tail_kept,
+           wb_upload ? "on" : "off", (unsigned long long)s_tail_upload, (unsigned long long)(s_tail_high >> 10),
+           (unsigned long long)s_wb_rebased);
+    s_wb_rebased = 0;
+    s_tail_kept = s_tail_upload = s_tail_high = 0;
+    s_syncs = s_queries = s_copied = s_untracked = s_wb_bytes = s_wb_cmp = s_wb_kept = s_ticks = 0;
     plat_mutex_unlock(&shadow_lock);
 }
 
@@ -1654,6 +1917,8 @@ static void mirror_mode(int discrete) {
     rt_log("mem: mode %s (%s): %s", mode == 2 ? "verify" : mode ? "mirror" : "import", why,
            mode ? "pools used as buffers get a device-local mirror" : "every CPU-visible pool is imported host memory");
 }
+
+int gfx_shadow_storage(void) { return shadow_on; }
 
 static void range_add(MRange **a, int *n, int *cap, PoolRec *r, uint64_t off, uint64_t size) {
     if (*n && (*a)[*n - 1].r == r && (*a)[*n - 1].off + (*a)[*n - 1].size == off) {
@@ -2144,7 +2409,8 @@ static void freeze_pass(void) {
         if (ww_ep - reg_last[j] < (uint32_t)freeze_idle || mem_frozen(a)) continue;
         done++;
         if (!mem_freeze(a)) { n_frz_refused++; continue; }
-        query_stamp(a, a + (1ull << REG_SHIFT), ++gen_now);
+        // A failed query may have missed a write just before protection. Let the next sync query it again.
+        if (!query_stamp(a, a + (1ull << REG_SHIFT), ++gen_now)) mem_thaw(a, 1ull << REG_SHIFT);
     }
 }
 
@@ -2478,9 +2744,11 @@ static void mirror_log(uint64_t frame) {
     if (rt_trace & RT_TRACE_PERF)
         rt_log("mem: write-watch frame %llu: per frame, every consumer: %.1f queries over %.1f MiB, %.3f ms (%.1f found "
                "%.0f written pages, %.3f ms); frozen %.0f MiB; since the last line: freezes %llu, thaws by a write %llu, by a file read "
-               "or mapping change %llu, refused %llu",
+               "or mapping change %llu, refused %llu, present wait timeouts %llu immediate and %llu deferred",
                (unsigned long long)frame, wc / wf, wb / wf / 1048576.0, qpc_ms(wt) / wf, dc / wf, wp / wf, qpc_ms(dt) / wf,
-               fz * 2.0, (unsigned long long)ff, (unsigned long long)ft, (unsigned long long)fo, (unsigned long long)nr);
+               fz * 2.0, (unsigned long long)ff, (unsigned long long)ft, (unsigned long long)fo, (unsigned long long)nr,
+               (unsigned long long)__atomic_exchange_n(&nvn_present_timeouts[0], 0, __ATOMIC_RELAXED),
+               (unsigned long long)__atomic_exchange_n(&nvn_present_timeouts[1], 0, __ATOMIC_RELAXED));
     if (!vk_mirror_on) return;
     plat_mutex_lock(&mirror_stat_lock);
     MirrorAcc a = macc;
@@ -2953,7 +3221,15 @@ void vk_mem_shutdown(void) {
     pool_index.n = 0;
     nm = npend = nwbl = 0;   // mirrors went with their pools
     plat_mutex_lock(&shadow_lock);
-    nstouch = nspend = nsblocked = spend_dirty = 0;   // shadows too
+    for (int i = 0; i < nspend; i++) free(spend[i].base), free(spend[i].guest);
+    for (unsigned i = 0; i < sizeof wb_spare / sizeof *wb_spare; i++)
+        while (wb_spare[i]) {
+            WbSpare *p = wb_spare[i];
+            wb_spare[i] = p->next;
+            free(p);
+        }
+    wb_spare_bytes = 0;
+    nstouch = nspend = nsnew = nsblocked = spend_dirty = 0;   // shadows too
     s_live_n = s_live_bytes = 0;
     plat_mutex_unlock(&shadow_lock);
     for (int i = 0; i < nretiring; i++) destroy_rec(c, retiring[i]);   // finalized ones whose callback never ran

@@ -31,6 +31,7 @@ def source():
 #define NVN_STAGE_CS 5
 #define FM_N 8192
 #define TD_N 8192
+#define MAX_DESC 1024
 #define RS_PTRS 4
 static struct { unsigned ac_miss; } BS;
 static uint64_t bind_gen=1;
@@ -52,6 +53,7 @@ static const VkTexImage images[]={
 static const GfxShaderRes resource={.slot=0,.type=GFX_TEX_2D};
 void rt_fatal(const char *fmt,...) { (void)fmt; abort(); }
 uint64_t vk_mem_gen(void) { return memory_generation; }
+uint64_t vk_mem_pool_gen(void) { return memory_generation; }
 uint64_t vk_usnap_gen(void) { return 1; }
 uint32_t vk_texture_slots_gen(void) { return 7; }
 uint32_t vk_texture_epoch(void) { return 1; }
@@ -91,6 +93,7 @@ int gfx_shader_stage(const GfxShader *s) {
     return GFX_STAGE_FS;   // this original provider represents one fragment texture binding
 }
 static int shader_memo_on(void) { return 1; }
+static uint32_t slot_mask_of(uint64_t serial,int st) { (void)serial; (void)st; return ~0u; }   // nothing learned: every slot counts
 static int td_mode(void) { return 1; }
 // Full descriptor construction is a bounded provider: this test checks whether
 // the production TD lookup reuses or rebuilds it for the active tables.
@@ -164,9 +167,9 @@ static void expect(VkExec *ex,unsigned type,unsigned image,unsigned sampler,unsi
     CHECK(answers.tex_type[0]==type && answers.img_type[0]==type,"unchanged handles select active-table texture/image types");
     CHECK(!answers.tex_type[1] && !answers.img_type[1],"unqueried slots remain zero");
     VkDescriptorImageInfo out;
-    vk_texture_lock();
-    tex_info_lookup(ex,&resource,HANDLE,0,0,&out);
-    vk_texture_unlock();
+    int held=0;
+    tex_info_lookup(ex,&resource,HANDLE,0,0,&out,&held);
+    if (held) vk_texture_unlock();
     CHECK((uintptr_t)out.imageView==image && (uintptr_t)out.sampler==sampler &&
           out.imageLayout==VK_IMAGE_LAYOUT_GENERAL,"sampled descriptor uses active texture and sampler tables");
     CHECK(feedback_scan(ex,(const GfxShader *)&resource)==feedback,"feedback resolves the active image's attachment");

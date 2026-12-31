@@ -70,6 +70,7 @@ __attribute__((weak)) void nvn_submit_prepare(const uint64_t *handles, uint64_t 
 __attribute__((weak)) void nvn_submit_release(const uint64_t *records, int n) { (void)records; (void)n; }
 __attribute__((weak)) void gfx_replay_before_catchup(void) {}
 __attribute__((weak)) int gfx_replay_async(void) { return 0; }
+__attribute__((weak)) int gfx_shadow_storage(void) { return 0; }
 
 
 // ---------- pools: GPU window (section 3.1) and the address index
@@ -622,6 +623,21 @@ NVN_API(nvnQueueFinish) {
 #define LOD_RING 64
 static uint64_t lod_entered, lod_issued, lod_fence[LOD_RING];
 
+// TOTK_CLOCK_HOLD (handhelds): the processor's clock stays up on the core that replays, which is busy only half the time.
+static void clock_hold(void) {
+    static unsigned seen;
+    static int on;
+    unsigned v = cfg_version() + 1;
+    if (__atomic_load_n(&seen, __ATOMIC_ACQUIRE) != v) {
+        int now = cfg_bool("TOTK_CLOCK_HOLD") != 0;
+        if (__atomic_exchange_n(&on, now, __ATOMIC_RELAXED) != now)
+            rt_log("cpu: the clock of the replaying core is %s (TOTK_CLOCK_HOLD=%d)", now ? "held up" : "left alone", now);
+        __atomic_store_n(&seen, v, __ATOMIC_RELEASE);
+        if (!now) plat_clock_hold(0);
+    }
+    if (__atomic_load_n(&on, __ATOMIC_RELAXED)) plat_clock_hold(1);
+}
+
 // void nvnQueueSubmitCommands(NVNqueue *q, int n, const NVNcommandHandle *handles): replayed on this thread with its
 // core given up (section 2.2), or queued for the replay thread (TOTK_REPLAY_ASYNC, vk_backend.c); the newest fence
 // value is what QueueFenceSync records. With the queue the fence covers replay and GPU, so the LOD guard below waits
@@ -642,6 +658,7 @@ NVN_API(nvnQueueSubmitCommands) {
     uint64_t local[32], *hs = n <= 32 ? local : malloc(sizeof *hs * (size_t)n);
     if (!hs) rt_fatal("nvn: out of memory (submit of %d handles)", n);
     if (async) plat_mutex_lock(&submit_lock);
+    else if (plat_clock_hold_can()) clock_hold();
     nvn_submit_prepare(h, hs, n);
     const GfxBackend *backend = gfx_backend();
     uint64_t f = async ? backend->submit_async(hs, n, submitted) : backend->submit(hs, n, submitted);
@@ -672,6 +689,29 @@ int nvn_submit_wait_mode(void) {
         if (mode) rt_log("nvn: %s waits for the GPU (DKB_SUBMIT_WAIT=%d)", mode == 1 ? "every submit" : "every present", mode);
     }
     return mode;
+}
+
+// TOTK_LOGIC_OVERLAP (Splatoon Raiders below 60 fps): QueuePresentTexture returns once the frame is replayed, and the
+// game thread waits for the GPU right before it builds the next frame instead (raiders_tick.c present_wait). The second
+// and later game steps of a frame, which start only after the previous present (calc_frame), then run beside the GPU
+// instead of after it. Every write of the draw itself still comes after the GPU's reads. The steps' writes do not, so
+// this works only with shadow storage (vk_memory.c, the default on Linux), where the GPU reads a copy of guest memory
+// that a submission fills: there the steps cannot change what the GPU still reads. On by default with the Deck profile.
+static uint64_t late_fence;
+uint64_t nvn_present_timeouts[2];
+
+int nvn_present_wait_later(uint64_t fence) {
+    if (!gfx_shadow_storage() || !raiders_tick_active() || !cfg_bool("TOTK_LOGIC_OVERLAP")) return 0;
+    uint64_t was = __atomic_load_n(&late_fence, __ATOMIC_RELAXED);
+    while (fence > was && !__atomic_compare_exchange_n(&late_fence, &was, fence, 1, __ATOMIC_RELEASE, __ATOMIC_RELAXED)) {}
+    return 1;
+}
+
+void nvn_present_wait_now(void) {
+    uint64_t f = __atomic_load_n(&late_fence, __ATOMIC_ACQUIRE);
+    if (!f || gfx_backend()->fence_done() >= f) return;
+    NVN_BLOCKING();
+    if (!gfx_backend()->fence_wait(f, 1000000000ull)) __atomic_fetch_add(&nvn_present_timeouts[1], 1, __ATOMIC_RELAXED);
 }
 
 // The producer (1.2.1 main f_70008c6460) releases the read lock on obj+0x538 at lr 0x70008c70c8; when

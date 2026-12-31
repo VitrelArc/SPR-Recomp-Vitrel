@@ -29,7 +29,7 @@ typedef struct {
 
 static void written(void *context) {
     const WriteRange *range = context;
-    vk_gpu_written(range->address, range->size);
+    vk_gpu_written(range->address, range->size, range);
 }
 
 static void publish(VkExec *ex, ResetCase *test, const VkMemSpan *span, uint64_t address, uint64_t size) {
@@ -39,7 +39,7 @@ static void publish(VkExec *ex, ResetCase *test, const VkMemSpan *span, uint64_t
     if (test->nwrites == sizeof test->writes / sizeof *test->writes) rt_fatal("probe-vkreset: publication capacity");
     WriteRange *range = &test->writes[test->nwrites++];
     *range = (WriteRange){address, size};
-    vk_mem_gpu_pending(address, size);
+    vk_mem_gpu_pending(address, size, range);
     vk_completion_add(ex->fence, written, range);
 }
 

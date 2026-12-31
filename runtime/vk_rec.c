@@ -155,6 +155,9 @@ void rec_drain(void) {
     RS_.drains++, RS_.drain_ns += now_ns() - t0;
 }
 
+// Whether the recorder needs vk_recorder = 1 here; the menu shows its row only then (menu.cpp tab_advanced).
+int rec_off_by_default(void) { return vk_caps.amd; }
+
 void rec_begin(VkCommandBuffer cb) {
     static int mode = -1;
     if (mode < 0) {
@@ -163,9 +166,10 @@ void rec_begin(VkCommandBuffer cb) {
         // ending its own parts (rec_end_cb), RDNA 1 and 2 cards ran with it on and off without a loss or a white scene.
         // Splatoon Raiders on an RX 9070 XT (driver 26.10.1) crashes at launch with it and starts with
         // vk_recorder = 0 (SPR issue #14), as DKB Recomp's later builds also turned it off; vk_recorder = 1 in the
-        // settings still turns it on.
-        mode = rt_knob("VK_RECORDER", vk_caps.amd ? "0" : "1");
-        if (vk_caps.amd && !cfg_is_set("TOTK_VK_RECORDER"))
+        // settings still turns it on. The Steam Deck profile (cfg.c DECK) turns it on: its replay is limited by one
+        // processor thread, and the recorder takes the driver's share of that work off it.
+        mode = rt_knob("VK_RECORDER", rec_off_by_default() ? "0" : "1");
+        if (!mode && vk_caps.amd && !cfg_is_set("TOTK_VK_RECORDER"))
             rt_log("vk_rec: off by default on AMD GPUs (vk_recorder = 1 turns it on)");
         if (mode) {
             rec_batch = cfg_int("TOTK_REC_BATCH");

@@ -70,6 +70,7 @@ const GfxShader *gfx_shader_await(int stage,const uint8_t *ctl,const uint8_t *co
     warning = draw.index('enum { W_PROGRAM')
     providers = providers.replace('@WARNINGS@', draw[warning:draw.index(';', warning) + 1])
     base = base.replace(old_stage, '').replace(old_res, providers)
+    base = base.replace(function(base, 'static uint32_t slot_mask_of('), '')   # the actual one comes with SLOTM_N below
     stage_start = draw.index('#define SHADER_SETS ')
     stage_end = draw.index('// Texture and image types of a stage', stage_start)
     slot_start = draw.index('#define SLOTM_N ')
@@ -127,7 +128,7 @@ int vk_mem_resolve(uint64_t addr,uint64_t bytes,VkMemSpan *out) {
 void vk_mem_use(VkMemSpan *span) {uses++;span->buffer=(VkBuffer)(uintptr_t)22;span->offset+=256;}
 void vk_mem_gpu_wrote(const VkMemSpan *span,uint64_t bytes) {CHECK((uintptr_t)span->buffer==22 && bytes,"write uses selected backing");gpu_writes++;}
 void vk_usnap_drop(uint64_t addr,uint64_t bytes) {CHECK(addr==(uintptr_t)output_words && bytes==sizeof output_words,"write drops exact output snapshot");drops++;}
-void vk_mem_gpu_pending(uint64_t addr,uint64_t bytes) {pending_writes++;pending_addr=addr;pending_size=bytes;}
+void vk_mem_gpu_pending(uint64_t addr,uint64_t bytes,const void *owner __attribute__((unused))) {pending_writes++;pending_addr=addr;pending_size=bytes;}
 int vk_sync_noting(void) {return 0;}
 void vk_sync_note_write(uint64_t a,uint64_t b,uint64_t c) {(void)a;(void)b;(void)c;abort();}
 void vk_mem_count(int cls,int use,uint64_t bytes) {(void)cls;(void)use;(void)bytes;}

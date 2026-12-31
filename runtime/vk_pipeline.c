@@ -651,6 +651,20 @@ static void vertex_input(const VkPipeState *s, VtxInput *v) {
             .stride = 0, .inputRate = VK_VERTEX_INPUT_RATE_VERTEX, .divisor = 1};
 }
 
+// The bindings vertex_input names for s, a bit each: the streams its vertex shader reads, and VK_PIPE_ZERO_BINDING when
+// it reads an attribute without a usable format.
+uint32_t vk_pipeline_vertex_bindings(const VkPipeState *s) {
+    uint32_t m = 0;
+    for (uint32_t used = s->vs ? gfx_shader_inputs(s->vs, NULL) : 0; used; used &= used - 1) {
+        int l = __builtin_ctz(used);
+        va_st va = {0};
+        if (l < 16) memcpy(&va, &s->vattr[l], sizeof va);
+        int ok = va.fmt && va.stream < 16 && vk_vertex_format((int)va.fmt, NULL) != VK_FORMAT_UNDEFINED;
+        m |= 1u << (ok ? va.stream : VK_PIPE_ZERO_BINDING);
+    }
+    return m;
+}
+
 int vk_pipeline_vertex_input_dynamic(void) { return ensure_init() && P.dyn_vi; }
 
 // Bytes one vertex attribute of format f takes (the formats vtx_formats and widen give), 0 for any other.
@@ -3683,40 +3697,95 @@ int vk_pipeline_warm_shaders(void) {
 
 // ---- dynamic state
 
-void vk_pipeline_set_dynamic(VkCommandBuffer cb, const VkPipeState *s) {
+// 1: both states give the same vertex input: equal attributes and streams, and vertex shaders that read the same
+// Locations. Their types count too, since an attribute without a format takes its input's (zero_format).
+static int same_vertex_input(const VkPipeState *a, const VkPipeState *b) {
+    if (memcmp(a->vattr, b->vattr, sizeof a->vattr) || memcmp(a->vstream, b->vstream, sizeof a->vstream)) return 0;
+    if (a->vs == b->vs) return 1;
+    GfxShaderIo x[32], y[32];
+    if (!a->vs || !b->vs) return 0;
+    uint32_t used = gfx_shader_inputs(a->vs, x);
+    if (gfx_shader_inputs(b->vs, y) != used) return 0;
+    for (; used; used &= used - 1) {
+        int l = __builtin_ctz(used);
+        if (x[l].type != y[l].type) return 0;
+    }
+    return 1;
+}
+
+// TOTK_BIND_SKIP=check: a vertex input left as it is has to be the one the state asks for.
+static void check_vertex_input(const VkPipeState *s, const VkPipeState *last) {
+    VtxInput v, w;
+    vertex_input(s, &v), vertex_input(last, &w);
+    int same = v.n_attr == w.n_attr && v.n_bind == w.n_bind;
+    for (uint32_t i = 0; same && i < v.n_attr; i++)
+        same = v.a[i].location == w.a[i].location && v.a[i].binding == w.a[i].binding && v.a[i].format == w.a[i].format &&
+               v.a[i].offset == w.a[i].offset;
+    for (uint32_t i = 0; same && i < v.n_bind; i++)
+        same = v.b[i].binding == w.b[i].binding && v.b[i].stride == w.b[i].stride && v.b[i].inputRate == w.b[i].inputRate;
+    if (!same) rt_fatal("vk_pipeline: the kept vertex input differs from the draw's");
+}
+
+void vk_pipeline_change_dynamic(VkCommandBuffer cb, const VkPipeState *s, const VkPipeState *last);
+
+void vk_pipeline_set_dynamic(VkCommandBuffer cb, const VkPipeState *s) { vk_pipeline_change_dynamic(cb, s, NULL); }
+
+// vk_pipeline_set_dynamic for a command buffer that already holds the dynamic state of last: records only what differs.
+// NULL: nothing is known, everything is recorded.
+void vk_pipeline_change_dynamic(VkCommandBuffer cb, const VkPipeState *s, const VkPipeState *last) {
     if (!ensure_init()) return;
+    static int check = -1;
+    if (check < 0) check = !strcmp(cfg_value("TOTK_BIND_SKIP"), "check");
     const poly_st *pl = &s->poly;
     const ds_st *d = &s->ds;
+#define CHANGED(field) (!last || last->field != s->field)
     // The front face maps unchanged: TOTK sets the upper-left window origin, and the y-flipped viewport (y_flip) puts
     // NDC +y at row 0 as NVN does, so the framebuffer winding Vulkan tests is the one NVN tests (MacNativeGames passes
     // it to Metal unchanged; LAS Recomp exec.c mirrors it only for the lower-left origin).
     int front_cw = pl->front == NVN_FRONT_FACE_CW;
-    vkCmdSetCullMode(cb, (VkCullModeFlags)(pl->cull & 3));   // NVN_FACE_* has VkCullModeFlagBits' values
-    vkCmdSetFrontFace(cb, front_cw ? VK_FRONT_FACE_CLOCKWISE : VK_FRONT_FACE_COUNTER_CLOCKWISE);
-    vkCmdSetPrimitiveTopology(cb, vk_pipeline_topology(s->prim));
-    vkCmdSetDepthTestEnable(cb, d->dt);
-    vkCmdSetDepthWriteEnable(cb, d->dw);
-    vkCmdSetDepthCompareOp(cb, compare_op(d->df));
-    vkCmdSetStencilTestEnable(cb, d->st);
-    vkCmdSetStencilOp(cb, VK_STENCIL_FACE_FRONT_BIT, stencil_op(d->fail_f), stencil_op(d->zpass_f), stencil_op(d->zfail_f),
-                      compare_op(d->sf_f));
-    vkCmdSetStencilOp(cb, VK_STENCIL_FACE_BACK_BIT, stencil_op(d->fail_b), stencil_op(d->zpass_b), stencil_op(d->zfail_b),
-                      compare_op(d->sf_b));
+    if (CHANGED(poly.cull)) vkCmdSetCullMode(cb, (VkCullModeFlags)(pl->cull & 3));   // NVN_FACE_* has VkCullModeFlagBits' values
+    if (CHANGED(poly.front)) vkCmdSetFrontFace(cb, front_cw ? VK_FRONT_FACE_CLOCKWISE : VK_FRONT_FACE_COUNTER_CLOCKWISE);
+    if (CHANGED(prim)) vkCmdSetPrimitiveTopology(cb, vk_pipeline_topology(s->prim));
+    if (CHANGED(ds.dt)) vkCmdSetDepthTestEnable(cb, d->dt);
+    if (CHANGED(ds.dw)) vkCmdSetDepthWriteEnable(cb, d->dw);
+    if (CHANGED(ds.df)) vkCmdSetDepthCompareOp(cb, compare_op(d->df));
+    if (CHANGED(ds.st)) vkCmdSetStencilTestEnable(cb, d->st);
+    if (CHANGED(ds.fail_f) || CHANGED(ds.zpass_f) || CHANGED(ds.zfail_f) || CHANGED(ds.sf_f))
+        vkCmdSetStencilOp(cb, VK_STENCIL_FACE_FRONT_BIT, stencil_op(d->fail_f), stencil_op(d->zpass_f), stencil_op(d->zfail_f),
+                          compare_op(d->sf_f));
+    if (CHANGED(ds.fail_b) || CHANGED(ds.zpass_b) || CHANGED(ds.zfail_b) || CHANGED(ds.sf_b))
+        vkCmdSetStencilOp(cb, VK_STENCIL_FACE_BACK_BIT, stencil_op(d->fail_b), stencil_op(d->zpass_b), stencil_op(d->zfail_b),
+                          compare_op(d->sf_b));
     // NVN_POLYGON_OFFSET_ENABLE_* bit of the polygon mode in use: point 1, line 2, fill 4
     unsigned mode = pl->mode <= NVN_POLYGON_MODE_FILL ? pl->mode : NVN_POLYGON_MODE_FILL;
-    vkCmdSetDepthBiasEnable(cb, (pl->offset_en >> mode & 1) != 0);
-    vkCmdSetRasterizerDiscardEnable(cb, s->raster_discard != 0);
-    vkCmdSetPrimitiveRestartEnable(cb, s->prim_restart != 0);
+    if (CHANGED(poly.offset_en) || CHANGED(poly.mode)) vkCmdSetDepthBiasEnable(cb, (pl->offset_en >> mode & 1) != 0);
+    if (CHANGED(raster_discard)) vkCmdSetRasterizerDiscardEnable(cb, s->raster_discard != 0);
+    if (CHANGED(prim_restart)) vkCmdSetPrimitiveRestartEnable(cb, s->prim_restart != 0);
     if (P.dyn_vi && s->vs) {
-        VtxInput v;
-        vertex_input(s, &v);
-        rec_vertex_input(P.set_vi, cb, v.n_bind, v.b, v.n_attr, v.a);
+        if (!last || !same_vertex_input(s, last)) {
+            VtxInput v;
+            vertex_input(s, &v);
+            uint32_t bound = 0;
+            for (uint32_t i = 0; check && i < v.n_bind; i++) bound |= 1u << v.b[i].binding;
+            if (check && bound != vk_pipeline_vertex_bindings(s))
+                rt_fatal("vk_pipeline: vertex bindings %#x are used, %#x bound", bound, vk_pipeline_vertex_bindings(s));
+            rec_vertex_input(P.set_vi, cb, v.n_bind, v.b, v.n_attr, v.a);
+        } else if (check) {
+            check_vertex_input(s, last);
+        }
     }
-    if (P.dyn_clamp) rec_bool(P.set_clamp, cb, s->depth_clamp != 0);
-    if (P.dyn_poly) rec_polygon_mode(P.set_poly, cb, polygon_mode(pl->mode));
-    if (P.dyn_a2c) rec_bool((PFN_vkCmdSetDepthClampEnableEXT)P.set_a2c, cb, s->ms.a2c != 0);   // the same signature
+    if (P.dyn_clamp && CHANGED(depth_clamp)) rec_bool(P.set_clamp, cb, s->depth_clamp != 0);
+    if (P.dyn_poly && CHANGED(poly.mode)) rec_polygon_mode(P.set_poly, cb, polygon_mode(pl->mode));
+    if (P.dyn_a2c && CHANGED(ms.a2c)) rec_bool((PFN_vkCmdSetDepthClampEnableEXT)P.set_a2c, cb, s->ms.a2c != 0);   // the same signature
     int n = target_count(s);
     if (!n) return;
+    // Per target only the first n are recorded, so another set of targets, above all a larger one, records all of them:
+    // the state of a target last did not have was never set. A draw without targets leaves here, and the next one with
+    // some differs from it in its formats.
+    int targets = !last || memcmp(last->color_fmt, s->color_fmt, sizeof s->color_fmt);
+    int set_en = targets || CHANGED(color.blend_en), set_eq = targets || memcmp(last->blend, s->blend, sizeof s->blend);
+    int set_wm = targets;
+#undef CHANGED
     VkBool32 en[8];
     VkColorBlendEquationEXT eq[8];
     VkColorComponentFlags wm[8];
@@ -3726,10 +3795,11 @@ void vk_pipeline_set_dynamic(VkCommandBuffer cb, const VkPipeState *s) {
         eq[i] = (VkColorBlendEquationEXT){blend_factor(b->src_rgb), blend_factor(b->dst_rgb), blend_op(b->eq_rgb),
                                           blend_factor(b->src_a), blend_factor(b->dst_a), blend_op(b->eq_a)};
         wm[i] = target_wmask(s, i);
+        set_wm = set_wm || wm[i] != target_wmask(last, i);   // follows the fragment shader's outputs too
     }
-    if (P.dyn_blend_en) rec_blend_enable(P.set_blend_en, cb, 0, (uint32_t)n, en);
-    if (P.dyn_blend_eq) rec_blend_equation(P.set_blend_eq, cb, 0, (uint32_t)n, eq);
-    if (P.dyn_wmask) rec_write_mask(P.set_wmask, cb, 0, (uint32_t)n, wm);
+    if (P.dyn_blend_en && set_en) rec_blend_enable(P.set_blend_en, cb, 0, (uint32_t)n, en);
+    if (P.dyn_blend_eq && set_eq) rec_blend_equation(P.set_blend_eq, cb, 0, (uint32_t)n, eq);
+    if (P.dyn_wmask && set_wm) rec_write_mask(P.set_wmask, cb, 0, (uint32_t)n, wm);
 }
 
 // ---- statistics, persistence, teardown
