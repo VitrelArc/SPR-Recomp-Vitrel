@@ -87,7 +87,7 @@ class Static(unittest.TestCase):
         used = set()
         for f in (ROOT/'runtime/ui').glob('*.cpp'):
             used |= set(re.findall(r'"TOTK_([A-Z0-9_]+)"', f.read_text(encoding='utf-8')))
-        used -= {'SAVE', 'MENU_TEST', 'MENU_TEST_DIR', 'MENU_TEST_SET'}   # test hooks, not rows
+        used -= {'SAVE', 'MENU_TEST', 'MENU_TEST_DIR', 'MENU_TEST_SET', 'VENDOR_ASK', 'VENDOR_ACCEPT'}   # test hooks, not rows
         rows = {m[0] for m in METAS}
         # BIND_* rows are the remapping page's, edited through binds_page.cpp, not metas[]
         self.assertEqual(sorted(k for k in used if k not in rows and not k.startswith('BIND_')), [])
@@ -143,11 +143,24 @@ class Runtime(unittest.TestCase):
             ini = {k: s[i % len(s)] for k, s in plan.items()}
             got = self.dump(ini)
             for k, v in ini.items():
+                if k == 'UPSCALER' and v in ('fsr3', 'dlss') and 'spr' in Path(EXE).name:
+                    v = 'fsr'   # it goes to raiders_upscaler: test_upscaler_of_other_builds
                 ok = float(got[k]) == float(v) if '..' in (next(m[2] for m in METAS if m[0] == k) or '') else got[k] == v
                 if not ok:
                     failures.append(f'{k} = {v!r} read back as {got[k]!r}')
         self.assertEqual(failures, [])
         print(f'runtime: {len(plan)} keys, {sum(len(s) for s in plan.values())} values', file=sys.stderr)
+
+    def test_upscaler_of_other_builds(self):
+        if self.base['HDR_NATIVE'] != '1' or 'spr' not in Path(EXE).name:
+            self.skipTest('only the Raiders build reads it')
+        for v in ('fsr3', 'dlss'):
+            got = self.dump({'UPSCALER': v})
+            self.assertEqual((got['RAIDERS_UPSCALER'], got['UPSCALER']), (v, 'fsr'))
+            got = self.dump({'UPSCALER': v, 'RAIDERS_UPSCALER': 'fsr1'})
+            self.assertEqual((got['RAIDERS_UPSCALER'], got['UPSCALER']), ('fsr1', 'fsr'))
+        got = self.dump({'UPSCALER': 'bilinear'})
+        self.assertEqual((got['RAIDERS_UPSCALER'], got['UPSCALER']), ('fsr1', 'bilinear'))
 
     def test_invalid_range_values_fall_back_to_default(self):
         # Lists are not validated by cfg.c (a bad entry reaches the consumer as is); a range row's number must parse.

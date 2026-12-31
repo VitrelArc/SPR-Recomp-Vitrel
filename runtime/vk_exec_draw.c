@@ -30,6 +30,7 @@
 #include "vk.h"
 #include "vk_exec.h"
 #include "vk_ub_batch.h"
+#include "vk_upscale.h"
 #include "raiders_upscale_spv.h"
 #include "platform/platform.h"
 #include "snap_area.h"
@@ -2068,7 +2069,10 @@ static void tex_info_full(VkExec *ex, const GfxShaderRes *r, uint64_t h, int sto
             int sid = (int)(h >> 20 & 0xfff);
             int point = img && (img->aspect & VK_IMAGE_ASPECT_DEPTH_BIT) && !(r->type & 0x400) &&
                         vk_exec_view_aspect(img, &v, hv) != VK_IMAGE_ASPECT_STENCIL_BIT;
-            samp = point ? vk_sampler_point_by_id_locked(&ex->samp_pool, sid) : vk_sampler_by_id_locked(&ex->samp_pool, sid);
+            // Surfaces are 2D. Of cube maps the shaders ask for a mip level by the roughness, which must stay.
+            int sharp = vk_sampler_sharpened() && res_view_type(r->type) == VK_IMAGE_VIEW_TYPE_2D;
+            samp = point ? vk_sampler_point_by_id_locked(&ex->samp_pool, sid)
+                 : sharp ? vk_sampler_sharp_by_id_locked(&ex->samp_pool, sid) : vk_sampler_by_id_locked(&ex->samp_pool, sid);
         }
     }
     if (!view) {
@@ -2796,6 +2800,8 @@ static void record_fixed(VkExec *ex) {
     // leaving the scene's passes included, records the viewport again.
     float j[2] = {0, 0};
     if (ex->depth.image && vk_dlss_wanted()) vk_dlss_jitter(ex->depth.image, j);
+    if (ex->depth.image && vk_frame_inputs_on) vk_frame_inputs_jitter(ex, &B.st, j);   // Raiders' upscalers (vk_upscale.h)
+    if (vk_frame_inputs_on) vk_sampler_sharpen(j[0] != 0 || j[1] != 0 ? vk_upscale_bias() : 0);
     if (j[0] != B.jit[0] || j[1] != B.jit[1]) ex->dirty |= VK_EXEC_DIRTY_VIEWPORT;
     if (ex->dirty & VK_EXEC_DIRTY_VIEWPORT) {
         float x = 0, y = 0, w = (float)ex->pass_w, h = (float)ex->pass_h;
@@ -3896,13 +3902,14 @@ static int raiders_upscale(VkExec *ex) {
     const VkTexImage *t = vk_texture_by_id_locked(&ex->tex_pool, NVN_HANDLE_TEX(hd), &vd, &hvd);
     VkImageView sv = VK_NULL_HANDLE, tv = VK_NULL_HANDLE;
     uint32_t sw = 0, sh = 0, tw = 0, th = 0;
-    VkTexImage in = {0};
+    VkTexImage out = {0};
+    // RGB10A2 in SDR, R11G11B10F in the game's HDR mode (hdr_native)
     if (s && t && (t->format == VK_FORMAT_A2B10G10R10_UNORM_PACK32 || t->format == VK_FORMAT_B10G11R11_UFLOAT_PACK32)) {
         sv = get_view(ex, s, &vs, hvs, 2, 0);   // type 2: a 2D texture (res_view_type)
         tv = get_view(ex, t, &vd, hvd, 2, 1);
         if (tv) vk_texture_storage_bound_locked(t);
         sw = s->width, sh = s->height, tw = t->width, th = t->height;
-        in = *s;
+        out = *t;
     }
     vk_texture_unlock();
     if (!sv || !tv) {
@@ -3914,14 +3921,13 @@ static int raiders_upscale(VkExec *ex) {
     if (!logged++)
         rt_log("vk_exec: Splatoon Raiders' upscaler network is replaced by FSR EASU and the network's sRGB decode "
                "(first %ux%u -> %ux%u; DKB_RAIDERS_UPSCALE=blit blits instead)", sw, sh, tw, th);
-    VkImageView up = VK_NULL_HANDLE;
-    int temporal = in.samples <= 1 && in.type == VK_IMAGE_TYPE_2D && (in.usage & VK_IMAGE_USAGE_SAMPLED_BIT) &&
-                           (in.usage & VK_IMAGE_USAGE_TRANSFER_SRC_BIT)
-                       ? vk_dlss_record_own(ex->cb, ex->fence, &in, tw, th, &up) > 0 : 0;
-    if (temporal) vk_exec_barrier(ex);
-    VkDescriptorImageInfo ii = {RU.samp, temporal ? up : sv, VK_IMAGE_LAYOUT_GENERAL};
-    VkDescriptorImageInfo oi = {VK_NULL_HANDLE, tv, VK_IMAGE_LAYOUT_GENERAL}, fi = {RU.samp, sv, VK_IMAGE_LAYOUT_GENERAL};
-    VkWriteDescriptorSet w[3] = {
+    if (vk_frame_inputs_on) {
+        int done = vk_frame_inputs_upscale(ex, &out);   // FSR 3, FSR 4 or DLSS, when chosen and ready
+        vk_frame_inputs_upscaled(&out);
+        if (done) return 1;
+    }
+    VkDescriptorImageInfo ii = {RU.samp, sv, VK_IMAGE_LAYOUT_GENERAL}, oi = {VK_NULL_HANDLE, tv, VK_IMAGE_LAYOUT_GENERAL};
+    VkWriteDescriptorSet w[2] = {
         {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 0, .descriptorCount = 1,
          .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii},
         {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 1, .descriptorCount = 1,
@@ -4037,6 +4043,7 @@ static void op_dispatch(VkExec *ex, const p_dispatch *d) {
     if (!ex->prog) return warn_once(W_PROGRAM, "a dispatch without a bound program is skipped");
     cb_res(ex);
     dummies_init();
+    if (vk_sampler_sharpened()) vk_sampler_sharpen(0);
     int present;
     const GfxShader *cs = shader_for(ex, NVN_STAGE_CS, &present, NULL, 0);   // synchronous: a skipped dispatch changes results
     if (!cs) return;

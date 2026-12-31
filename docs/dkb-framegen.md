@@ -103,4 +103,4 @@ With FSR one more line says how many of the made frames were AMD's, and why the 
 
 ## Attribution
 
-The shaders and the approach come from Hookshot (<https://github.com/NotRexed/Hookshot>, GPL-3.0). See `THIRD_PARTY_NOTICES.md`.
+The shaders and the approach come from Hookshot (<https://github.com/NotRexed/Hookshot>, GPL-3.0). AMD's API headers are in `runtime/third_party/ffx_api` (MIT). See `THIRD_PARTY_NOTICES.md`.

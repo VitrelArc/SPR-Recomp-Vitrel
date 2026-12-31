@@ -135,9 +135,8 @@ Every guest thread is a host thread. TotK assumes Horizon's scheduler: three app
   whatever peak it is told; `spirv_hdr_shoulder.c` (`DKB_HDR_SHOULDER=0` turns it off) rewrites its composite stage
   so they reach the peak, leaving everything below the shoulder's knee as the game grades it. Findings and
   measurements: [hdr-native-plan.md](hdr-native-plan.md).
-- DLSS (`upscaler = dlss`, NVIDIA only) and, for Splatoon Raiders, FSR 3.1 (`upscaler = fsr3`, `vk_fsr3.cpp`) take the place of the
-  game's upscaler dispatch. `vk_dlss.c` makes what both need: jitter, camera motion vectors, history resets. Setup and
-  limits: [dkb-dlss.md](dkb-dlss.md).
+- DLSS (`upscaler = dlss`, experimental, NVIDIA only, `vk_dlss.c`): the game's upscaler dispatch is replaced by NVIDIA
+  NGX DLSS on the same images, spatial only for now. Setup and limits: [dkb-dlss.md](dkb-dlss.md).
 - Occlusion queries never block the CPU; a result that is not ready counts as visible.
 - ASTC textures are uploaded as they are where the device reports `textureCompressionASTC_LDR`, and decoded by a compute shader everywhere else (`vk_astc.c`, `TOTK_ASTC`). The CPU decoder (`tex_astc*.c`) is the fallback and the test oracle.
 - Draw state. A draw whose program, bound state and textures repeat reuses the previous draw's shaders and skips rebuilding its descriptor sets; descriptor sets are written through update templates (`vk_exec_draw.c`, `vk_pipeline.c`).

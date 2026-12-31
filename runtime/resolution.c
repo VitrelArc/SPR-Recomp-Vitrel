@@ -340,7 +340,7 @@ int res_sizes(unsigned out[2], unsigned scene[2]) {
 // with its own SMAA. The shipped file leaves the key out (it is on by default), so the key is added: the BYML's sorted
 // key table is written again at the end of the file with it, every hash entry's key index past it moves up by one, and
 // ResolutionSetting is written again with the new entry.
-// The answer is the one of the start: the setting can change while playing, the heap and the game's upscaler cannot.
+// The answer of the start: the setting can change while playing, the heap and the game's upscaler cannot.
 int raiders_scene_full(void) {
     static int full = -1;
     if (full < 0) full = !strcmp(rt_game_target, "raiders") && !strcmp(cfg_value("TOTK_RAIDERS_3D"), "full");

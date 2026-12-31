@@ -8,8 +8,8 @@
 // A view that the game does not enlarge gets the output's own size as the answer, and no upscale follows it (the
 // workshop's menu, the end of a mission). Its size stays: made smaller, it filled only the top left of the screen.
 //
-// `full` answers with the output's size, so that DLSS and FSR 3.1 get a picture to work on at full size (vk_dlss.c).
-// Its render targets need a larger heap, which is reserved at the start (resolution.c raiders_scene_full).
+// `full` is made at the start instead (resolution.c raiders_scene_build): the game's upscaler is off, so this call never
+// happens, and its render targets need the larger heap reserved there.
 #include <string.h>
 
 #include "cfg.h"
@@ -22,13 +22,13 @@
 
 // Render size over output size, as num / den. `game` is not in it: the game's own two thirds.
 static const struct { const char *name; unsigned num, den; } modes[] = {
-    {"balanced", 10, 17}, {"performance", 1, 2}, {"ultra", 1, 3}, {"full", 1, 1},
+    {"balanced", 10, 17}, {"performance", 1, 2}, {"ultra", 1, 3},
 };
 
 static int mode_now(void) {
     const char *v = cfg_value("TOTK_RAIDERS_3D");
     for (int i = 0; i < (int)(sizeof modes / sizeof *modes); i++)
-        if (!strcmp(v, modes[i].name)) return modes[i].den > 1 || raiders_scene_full() ? i : -1;
+        if (!strcmp(v, modes[i].name)) return i;
     return -1;
 }
 
@@ -43,7 +43,7 @@ static void on_input_size(Cpu *c) {
     const int enlarged = w < ow && h < oh;
     if (m >= 0 && enlarged && ow <= 8192 && oh <= 8192) {
         unsigned nw = scaled(ow, m), nh = scaled(oh, m);
-        if ((nw < w && nh < h) || nw == ow) size = (uint64_t)nh << 32 | nw;   // never above what the game asked for (it asks for less while loading)
+        if (nw < w && nh < h) size = (uint64_t)nh << 32 | nw;   // never above what the game asked for (it asks for less while loading)
     }
     static int said = -1;   // the views are set up on several threads: at worst a line twice
     if (__atomic_load_n(&said, __ATOMIC_RELAXED) != m && size && enlarged) {

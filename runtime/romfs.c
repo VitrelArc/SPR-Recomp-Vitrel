@@ -501,12 +501,10 @@ static void heapdef_overlay(void) {
 #endif
 }
 
-// Splatoon Raiders started with TOTK_RAIDERS_3D=full: raiders_3d.c draws the 3D at the output's size. Generated code
-// without its hook gets the graphics settings with the game's upscaler off instead (resolution.c raiders_scene_build).
+// Splatoon Raiders' graphics settings with its upscaler off, for TOTK_RAIDERS_3D=full (resolution.c raiders_scene_build).
 static void raiders_scene_overlay(void) {
     if (!raiders_scene_full()) return;
-    if (!raiders_3d_live())
-        rewrite_overlay("Gyml/Default.game__gfx__parameter__ModuleParam.bgyml", raiders_scene_build);
+    rewrite_overlay("Gyml/Default.game__gfx__parameter__ModuleParam.bgyml", raiders_scene_build);
     // The full-size 3D needs a larger render-target heap (resolution.c RAIDERS_DTA_EXTRA_KIB).
     rewrite_overlay("System/HeapSize/Product.Nin_Ounce_NVN2.HeapDef.byml.zs", res_heapdef_build);
 }

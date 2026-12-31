@@ -1,6 +1,6 @@
 // AMD FidelityFX Super Resolution 1 on the present path (vk_present.c present_image): when the window is larger than
 // the game's output, EASU scales the game's crop rectangle to the swapchain size and RCAS sharpens it, in place of the
-// bilinear vkCmdBlitImage. TOTK_UPSCALER=fsr|bilinear picks it (dlss and fsr3 count as fsr), TOTK_SHARPNESS (0..100, 0 = no RCAS pass) sets RCAS;
+// bilinear vkCmdBlitImage. TOTK_UPSCALER=fsr|bilinear picks it (any other value, dlss among them, counts as fsr), TOTK_SHARPNESS (0..100, 0 = no RCAS pass) sets RCAS;
 // both apply at the next frame.
 //
 // Per frame: EASU reads the source through a view of its own format (the same colour conversion the blit does) and
@@ -160,7 +160,7 @@ int vk_fsr_record(VkCommandBuffer cb, unsigned slot, VkImage src, VkFormat fmt, 
                   VkImage dst, const int out[4]) {
     int cw = crop[2], ch = crop[3];
     uint32_t dw = (uint32_t)out[2], dh = (uint32_t)out[3];
-    const char *up = cfg_value("TOTK_UPSCALER");   // dlss and fsr3 (vk_dlss.c) replace the game's upscaler and keep FSR 1 here
+    const char *up = cfg_value("TOTK_UPSCALER");   // dlss (vk_dlss.c) replaces the game's upscaler and keeps FSR 1 here
     if (!strcmp(up, "bilinear") || (dw <= (uint32_t)cw && dh <= (uint32_t)ch) || !fmt) return 0;
     VkCtx *c = vk_ctx();
     if (!F.tried) init(c);

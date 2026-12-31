@@ -1,4 +1,4 @@
-// AMD FSR 3.1 temporal upscaler (upscaler = fsr3): the FidelityFX SDK 1.1.4's upscaler
+// AMD FSR 3.1 temporal upscaler (vk_fsr3.h): the FidelityFX SDK 1.1.4's upscaler
 // context (third_party/FidelityFX, MIT) on the SDK's Vulkan backend, driven directly, without the ffx-api DLL layer.
 //
 // Adapted from TotK Recomp (https://github.com/valentderah/totk-pc-recomp @ afae80c908ab9fc9cdbafa9ed5295c946d80aa21,
@@ -11,7 +11,7 @@
 // 39b3f0c2c0a5e902a70680a5d0680d6edece2c6d, GPL-3.0-or-later), runtime/vk_fsr3.cpp: the R32F copy of the depth, 16-bit
 // floats only where the device has them, the wait for the SDK's rings.
 //
-// Everything is recorded into the replay's command buffer by vk_dlss.c, on the replay thread, after it drained the
+// Everything is recorded into the replay's command buffer by vk_upscale.c, on the replay thread, after it drained the
 // recorder thread; the SDK binds pipelines and descriptor sets of its own, so the caller binds everything again.
 #include "vk_fsr3.h"
 
@@ -27,6 +27,7 @@
 extern "C" {
 #include "cfg.h"
 #include "host.h"
+#include "platform/platform.h"
 #include "vk.h"
 }
 
@@ -48,7 +49,11 @@ static struct {
     // views after FFX_MAX_QUEUED_FRAMES dispatches (wait_ring)
     uint64_t ring[FFX_MAX_QUEUED_FRAMES];
     uint32_t n;
+    uint64_t last;    // the submission of the last dispatch
     uint64_t waits;
+    // the thread that makes the context: while busy, everything above belongs to it
+    PlatThread *thread;
+    int busy;
 } F;
 
 // The backend's shader lookup (ffx_shader_blobs.h): the 16-bit version where the SDK asks for it (the backend found
@@ -153,7 +158,7 @@ static bool create(const VkCtx *c, uint32_t ow, uint32_t oh) {
     VkDeviceContext dc = {c->device, c->phys, device_proc};   // (ffxGetDeviceVK keeps a copy)
     FfxFsr3UpscalerContextDescription cd = {};
     TRY(ffxGetInterfaceVK(&cd.backendInterface, ffxGetDeviceVK(&dc), F.scratch, n, CONTEXTS), "the backend");
-    // HDR shaders (the tonemapped picture is within 0..1). Render-size motion vectors without the jitter (the
+    // HDR shaders: they take pictures within 0..1 as well as brighter ones. Render-size motion vectors without the jitter (the
     // defaults), a finite far plane, a render size that may change (the 3D size setting).
     cd.flags = FFX_FSR3UPSCALER_ENABLE_HIGH_DYNAMIC_RANGE | FFX_FSR3UPSCALER_ENABLE_DYNAMIC_RESOLUTION |
                (FFX_FU_DEPTH_INVERTED ? FFX_FSR3UPSCALER_ENABLE_DEPTH_INVERTED : 0);
@@ -206,24 +211,49 @@ static void wait_ring(uint64_t fence) {
             vk_sync_fence_wait(back, 2000000000ull);
         }
     }
-    F.ring[F.n % FFX_MAX_QUEUED_FRAMES] = fence;
+    F.ring[F.n % FFX_MAX_QUEUED_FRAMES] = F.last = fence;
+}
+
+static void worker(void *) {
+    const VkCtx *c = vk_ctx();
+    F.fp16 = fp16_usable(c->phys);
+    if (!create(c, F.ow, F.oh)) {
+        destroy();
+        F.failed = true;
+    }
+    __atomic_store_n(&F.busy, 0, __ATOMIC_RELEASE);
+}
+
+static bool making(void) {
+    if (__atomic_load_n(&F.busy, __ATOMIC_ACQUIRE)) return true;
+    if (F.thread) plat_thread_join(F.thread), F.thread = nullptr;
+    return false;
+}
+
+extern "C" void fsr3_close(void) {
+    // The open command buffer may still hold this frame's dispatch: the caller asks again until the GPU is done with it
+    if (making() || !F.live || vk_sync_fence_done() < F.last) return;
+    destroy();
+}
+
+extern "C" int fsr3_open(uint32_t ow, uint32_t oh) {
+    if (making()) return 0;
+    if (F.failed) return -1;
+    if (F.live && F.ow == ow && F.oh == oh) return 1;
+    fsr3_close();
+    if (F.live) return 0;
+    F.ow = ow, F.oh = oh;
+    F.busy = 1;
+    F.thread = plat_thread_new(worker, nullptr, "fsr3 setup");
+    if (F.thread) return 0;
+    F.busy = 0;
+    F.failed = true;
+    rt_log("fsr3: no thread to set it up: FSR 3.1 off for this run");
+    return -1;
 }
 
 extern "C" int fsr3_dispatch(VkCommandBuffer cb, const Fsr3Frame *f) {
-    if (F.failed) return 0;
-    const VkCtx *c = vk_ctx();
-    if (!F.live || f->ow != F.ow || f->oh != F.oh) {
-        if (F.live) {
-            vkDeviceWaitIdle(c->device);   // what the old context recorded is queued or submitted
-            destroy();
-        }
-        F.fp16 = fp16_usable(c->phys);
-        if (!create(c, f->ow, f->oh)) {
-            destroy();
-            F.failed = true;
-            return 0;
-        }
-    }
+    if (making() || F.failed || !F.live || f->ow != F.ow || f->oh != F.oh) return 0;
     if (f->w > F.ow || f->h > F.oh) {
         rt_log("fsr3: a %ux%u scene is larger than the %ux%u output: FSR 3.1 off for this run", f->w, f->h, F.ow, F.oh);
         F.failed = true;
@@ -232,15 +262,15 @@ extern "C" int fsr3_dispatch(VkCommandBuffer cb, const Fsr3Frame *f) {
     wait_ring(f->fence);
     FfxFsr3UpscalerDispatchDescription dd = {};
     dd.commandList = ffxGetCommandListVK(cb);
-    dd.color = res(f->color, f->color_format, f->w, f->h, false, L"FSR3_Color");
+    dd.color = res(f->color, f->color_format, f->color_w, f->color_h, false, L"FSR3_Color");
     dd.depth = res(f->depth, VK_FORMAT_R32_SFLOAT, f->w, f->h, false, L"FSR3_Depth");
     dd.motionVectors = res(f->mv, VK_FORMAT_R16G16_SFLOAT, f->w, f->h, false, L"FSR3_MotionVectors");
-    dd.reactive = res(f->reactive, VK_FORMAT_R8_UNORM, f->w, f->h, false, L"FSR3_Reactive");
+    if (f->reactive) dd.reactive = res(f->reactive, VK_FORMAT_R8_UNORM, f->w, f->h, false, L"FSR3_Reactive");
     dd.output = res(f->out, VK_FORMAT_R16G16B16A16_SFLOAT, f->ow, f->oh, true, L"FSR3_Output");
     dd.dilatedDepth = F.iface.fpGetResource(&F.iface, F.shared[0]);
     dd.dilatedMotionVectors = F.iface.fpGetResource(&F.iface, F.shared[1]);
     dd.reconstructedPrevNearestDepth = F.iface.fpGetResource(&F.iface, F.shared[2]);
-    // (no transparency mask, no exposure: the SDK's defaults, zero and exposure 1)
+    // (no transparency mask, no exposure, maybe no reactive mask: the SDK's defaults, zero and exposure 1)
     dd.jitterOffset = {f->jx, f->jy};
     dd.motionVectorScale = {1.0f, 1.0f};   // render pixels already
     dd.renderSize = {f->w, f->h};
@@ -266,9 +296,12 @@ extern "C" int fsr3_dispatch(VkCommandBuffer cb, const Fsr3Frame *f) {
 }
 
 extern "C" void fsr3_release(void) {
+    if (F.thread) plat_thread_join(F.thread), F.thread = nullptr;
     const VkCtx *c = vk_ctx();
     if (!c || !c->device || (!F.live && !F.scratch)) return;
+    vk_queue_lock();
     vkDeviceWaitIdle(c->device);
+    vk_queue_unlock();
     if (F.waits) rt_log("fsr3: %llu dispatches waited for an earlier one's submission", (unsigned long long)F.waits);
     destroy();
 }

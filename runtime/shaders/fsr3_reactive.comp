@@ -1,21 +1,32 @@
 #version 450
-// The reactive mask of FSR 3.1 (runtime/vk_dlss.c): where the last frame, moved by the camera's motion vectors, does not
-// look like this one, something moved on its own (a character, an effect), and the history shows the wrong thing. The
-// vectors cannot say so, as they are made from the camera alone. A colour of the last frame counts as wrong by how far it
-// lies outside the range of this frame's 3x3 pixels around it, which takes in the jitter; the mask is the largest of the
-// 3x3 around each pixel, so it also covers the edges.
+// The reactive mask of the FSR upscalers (runtime/vk_upscale_mask.c): where the last frame, moved by the motion vectors, does
+// not look like this one, something moved that the vectors know nothing of (ink, an effect, a swaying plant), and the
+// history shows the wrong thing. What has right vectors, moved or not, matches and stays unmarked. A colour of the last
+// frame counts as wrong by how far it lies outside the range of this frame's 3x3 pixels around it, which takes in the
+// jitter; the mask is the largest of the 3x3 around each pixel, so it also covers the edges.
 layout(local_size_x = 8, local_size_y = 8) in;
-layout(binding = 0) uniform sampler2D cur;
+layout(binding = 0) uniform sampler2D cur;           // both may be larger than the picture in their upper left
 layout(binding = 1) uniform sampler2D prev;
 layout(binding = 2) uniform sampler2D mv;            // pixels, last position minus this one
 layout(binding = 3) uniform writeonly image2D mask;  // R8_UNORM
-layout(push_constant) uniform P { vec2 dim; float gain, limit; } pc;
+layout(push_constant) uniform P {
+    vec2 dim, last;      // the size of this frame's picture and of the last one's
+    float gain, limit;
+    int linear;          // linear colour, which may go above 1; else sRGB-encoded
+} pc;
+
+// Differences are judged as they are seen, within 0..1
+vec3 seen(vec3 c) {
+    if (pc.linear == 0) return clamp(c, 0.0, 1.0);
+    c = max(c, vec3(0.0));
+    return pow(c / (1.0 + max(c.r, max(c.g, c.b))), vec3(1.0 / 2.2));
+}
 
 void main() {
-    ivec2 p = ivec2(gl_GlobalInvocationID.xy), last = ivec2(pc.dim) - 1;
-    if (any(greaterThan(p, last))) return;
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy), end = ivec2(pc.dim) - 1;
+    if (any(greaterThan(p, end))) return;
     vec3 c[25];
-    for (int i = 0; i < 25; i++) c[i] = texelFetch(cur, clamp(p + ivec2(i % 5, i / 5) - 2, ivec2(0), last), 0).rgb;
+    for (int i = 0; i < 25; i++) c[i] = seen(texelFetch(cur, clamp(p + ivec2(i % 5, i / 5) - 2, ivec2(0), end), 0).rgb);
     float m = 0.0;
     for (int y = 1; y <= 3; y++)
         for (int x = 1; x <= 3; x++) {
@@ -25,8 +36,9 @@ void main() {
                     vec3 v = c[(y + j) * 5 + x + k];
                     lo = min(lo, v), hi = max(hi, v);
                 }
-            ivec2 q = clamp(p + ivec2(x, y) - 2, ivec2(0), last);
-            vec3 h = textureLod(prev, (vec2(q) + 0.5 + texelFetch(mv, q, 0).rg) / pc.dim, 0.0).rgb;
+            ivec2 q = clamp(p + ivec2(x, y) - 2, ivec2(0), end);
+            vec2 was = (vec2(q) + 0.5 + texelFetch(mv, q, 0).rg) / pc.dim * pc.last;
+            vec3 h = seen(textureLod(prev, clamp(was, vec2(0.5), pc.last - 0.5) / vec2(textureSize(prev, 0)), 0.0).rgb);
             vec3 d = max(max(lo - h, h - hi), vec3(0.0));
             m = max(m, max(d.r, max(d.g, d.b)));
         }

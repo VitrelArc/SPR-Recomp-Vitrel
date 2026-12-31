@@ -2,9 +2,7 @@
 // network reads a frame stored sRGB-encoded and ends with the sRGB decode, x < 0.04045 ? x / 12.92 :
 // ((x + 0.055) / 1.055)^2.4, so the passes after it receive linear colour. This shader does the same two things: AMD's
 // EASU (ffx/ffx_a.h and ffx/ffx_fsr1.h, MIT, ffx/LICENSE.txt) scales the encoded frame, where its edge detection is
-// meant to work, then the decode writes linear colour. Alpha is the input's, read at the nearest texel. After DLSS or
-// FSR 3.1 (vk_dlss.c) src is their picture, already at the output's size, and only the decode is left; the same when the
-// 3D is drawn at the output's size.
+// meant to work, then the decode writes linear colour. Alpha is the input's, read at the nearest texel.
 #version 450
 #extension GL_GOOGLE_include_directive : require
 
@@ -16,7 +14,7 @@ layout(set = 0, binding = 2) uniform sampler2D frame;   // the game's input: src
 
 layout(push_constant) uniform Params {
     vec4 view;   // input width, input height, input image width, input image height
-    vec4 out_;   // output width, output height, 1: src is upscaled already, 0
+    vec4 out_;   // output width, output height, 0, 0
 } pc;
 
 #define A_GPU 1
@@ -36,9 +34,8 @@ vec3 srgb_decode(vec3 x) {
 void put(AU2 p, AU4 c0, AU4 c1, AU4 c2, AU4 c3) {
     if (p.x >= uint(pc.out_.x) || p.y >= uint(pc.out_.y)) return;
     AF3 c;
-    if (pc.out_.z != 0.0) c = texelFetch(src, ivec2(p), 0).rgb;
-    else FsrEasuF(c, p, c0, c1, c2, c3);
-    float a = textureLod(frame, (vec2(p) + 0.5) / pc.out_.xy * pc.view.xy / pc.view.zw, 0.0).a;
+    FsrEasuF(c, p, c0, c1, c2, c3);
+    float a = textureLod(src, (vec2(p) + 0.5) / pc.out_.xy * pc.view.xy / pc.view.zw, 0.0).a;
     imageStore(dst, ivec2(p), vec4(srgb_decode(c), a));
 }
 

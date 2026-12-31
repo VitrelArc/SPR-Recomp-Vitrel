@@ -194,10 +194,8 @@ Each one cost a session; they are listed so the next one does not repeat the sea
   the host does not send yet. `Gyml/Default.game__gfx__parameter__ModuleParam.bgyml`'s `ResolutionSetting` does not
   set the resolution: the game kept 1280x720 handheld with its `Handheld` values at 1440. Its `EnableNdsr`, absent
   from the shipped file and on by default, does turn the upscaler off: the 3D is then drawn at the output's size
-  (`raiders_3d = full`, the *3D resolution* row; `resolution.c` `raiders_scene_build` adds the key, and `romfs.c`
-  `raiders_scene_overlay` serves the file). `NdsrInputResolution = 1080` there changed nothing.
-  With the set `raiders3d` (below), `full` leaves the upscaler on and answers with the output's size instead, so that DLSS and
-  FSR 3.1 work on the full-size picture ([dkb-dlss.md](dkb-dlss.md)); the settings file is only for generated code without the set. On an RTX 3050 the hub
+  (`raiders_3d = full`, the *3D quality* row; `resolution.c` `raiders_scene_build` adds the key, and `romfs.c`
+  `raiders_scene_overlay` serves the file). `NdsrInputResolution = 1080` there changed nothing. On an RTX 3050 the hub
   runs at about 60 fps at 1080p and 45 at 4K with it.
   Full-size 3D needs a larger render-target heap: agl's `DynamicTextureAllocatorMem` (307200 KiB in
   `System/HeapSize/Product.Nin_Ounce_NVN2.HeapDef.byml.zs`, carved from `Graphics`, size -1) is sized for the 3D at two

@@ -105,16 +105,41 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_RAIDERS_RES_DESC] = "The output the game renders for, as a Switch 2 on a TV of that resolution: docked "
                                  "1920 x 1080, 2560 x 1440 or 3840 x 2160; handheld 1280 x 720 up to 1080p and "
                                  "1920 x 1080 above. Higher needs more video memory and GPU time. 720p and 900p are for "
-                                 "weak GPUs and make the HUD softer too: try a smaller 3D resolution first.",
-    [UI_MENU_RAIDERS_3D] = "3D resolution",
-    [UI_MENU_RAIDERS_3D_DESC] = "How large the 3D is drawn, in percent of the resolution on each side, before it is scaled up. "
-                                "The HUD keeps the full resolution. Console is the size the Switch 2 uses (1280 x 720 at "
-                                "1080p). Smaller sizes need less GPU time and look softer; they do not help where the "
-                                "processor is the limit. Full is sharper and much heavier on the GPU. A change to Full "
-                                "needs a restart, the others apply immediately.",
-    [UI_MENU_RAIDERS_3D_GAME] = "Console (67 %)", [UI_MENU_RAIDERS_3D_FULL] = "Full (100 %)",
+                                 "weak GPUs and make the HUD softer too: try a lower 3D quality first.",
+    [UI_MENU_RAIDERS_3D] = "3D quality",
+    [UI_MENU_RAIDERS_3D_DESC] = "How large the 3D is drawn, in percent of the resolution on each side. The 3D upscaler below makes "
+                                "the full picture from it. The HUD always has the full resolution. Quality is the console's size. "
+                                "Lower modes need less GPU time and look softer, best with FSR 3, FSR 4 or DLSS. They do not help "
+                                "where the processor is the limit. Native AA draws everything and only smooths the edges, much "
+                                "heavier on the GPU. A change to or from Native AA needs a restart, the others apply immediately.",
+    [UI_MENU_RAIDERS_3D_GAME] = "Quality (67 %)", [UI_MENU_RAIDERS_3D_FULL] = "Native AA (100 %)",
     [UI_MENU_RAIDERS_3D_BALANCED] = "Balanced (59 %)", [UI_MENU_RAIDERS_3D_PERFORMANCE] = "Performance (50 %)",
-    [UI_MENU_RAIDERS_3D_ULTRA] = "Ultra performance (33 %)",
+    [UI_MENU_RAIDERS_3D_ULTRA] = "Ultra Performance (33 %)",
+    [UI_MENU_SIZES] = "3D %u x %u > game picture %u x %u > window %u x %u",
+    [UI_MENU_UPSCALER_UNUSED] = "not needed: the game picture has the window's size",
+    [UI_MENU_VENDOR_GROUP] = "Files for FSR and DLSS",
+    [UI_MENU_VENDOR_AMD] = "AMD FSR 3 and FSR 4",
+    [UI_MENU_VENDOR_AMD_DESC] = "Downloads AMD's three files for the 3D upscaler and frame generation into the folder \"fsr\" next to "
+                                "the game. They work at once. Optional: without them the built-in FSR 3 and the built-in frame "
+                                "generation are used. FSR 4 runs on Radeon cards AMD offers it for. Press again to stop a download.",
+    [UI_MENU_VENDOR_AMD_SIZE] = "download (73 MB)",
+    [UI_MENU_VENDOR_AMD_ASK] = "Download 73 MB from AMD's page on GitHub? The files are checked before they are used. They belong to "
+                               "AMD, and by downloading them you accept AMD's licence.",
+    [UI_MENU_VENDOR_NVIDIA] = "NVIDIA DLSS",
+    [UI_MENU_VENDOR_NVIDIA_DESC] = "Downloads NVIDIA's file for the 3D upscaler next to the game. Only for GeForce RTX cards, and only "
+                                   "after a restart of the game. Optional. DLSS frame generation is not supported. Press again to stop "
+                                   "a download.",
+    [UI_MENU_VENDOR_NVIDIA_SIZE] = "download (59 MB)",
+    [UI_MENU_VENDOR_NVIDIA_ASK] = "Download 59 MB from NVIDIA's page on GitHub? The file is checked before it is used. It belongs to "
+                                  "NVIDIA, and by downloading it you accept NVIDIA's licence.",
+    [UI_MENU_VENDOR_HERE] = "installed", [UI_MENU_VENDOR_LICENCE] = "Read the licence", [UI_MENU_VENDOR_ACCEPT] = "Accept and download",
+    [UI_MENU_RAIDERS_UPSCALER] = "3D upscaler",
+    [UI_MENU_RAIDERS_UPSCALER_DESC] = "Experimental. What makes the full picture from the smaller 3D. FSR 3, FSR 4 and "
+                                      "DLSS gather detail from several frames and also smooth the edges, with the 3D quality on "
+                                      "Native AA too. FSR 3 is built in. FSR 4 needs Windows, AMD's files and a Radeon that supports it, "
+                                      "or FSR 3 is used. DLSS needs Windows, a GeForce RTX and NVIDIA's file, or FSR 1 is used. Advanced can "
+                                      "download the files. Changes apply immediately.",
+    [UI_MENU_RAIDERS_UPSCALER_DLSS] = "NVIDIA DLSS",
     [UI_MENU_RAIDERS_WIDE] = "Ultrawide",
     [UI_MENU_RAIDERS_WIDE_DESC] = "Widens the picture and the camera's view for a 21:9 or 32:9 screen: the game "
                                   "renders 2560 x 1080 to 3840 x 1620 (21:9) or 3072 x 864 to 3840 x 1080 (32:9) and "
@@ -124,14 +149,6 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_UPSCALER_DESC] = "How the picture is scaled when the window is larger than the game resolution. FSR keeps "
                               "edges and detail sharper than bilinear.",
     [UI_MENU_UPSCALER_FSR] = "AMD FSR 1", [UI_MENU_UPSCALER_BILINEAR] = "Bilinear",
-    [UI_MENU_UPSCALER_3D] = "Upscaler",
-    [UI_MENU_UPSCALER_3D_DESC] = "How the 3D is enlarged to the resolution. FSR 3.1 and DLSS build each picture from "
-                                 "several frames: finer detail and steadier edges for a little more GPU time, but fast "
-                                 "characters can leave a faint trail. DLSS needs an NVIDIA RTX card and is listed when "
-                                 "nvngx_dlss.dll is next to spr-recomp.exe. FSR 1 also scales the picture to a larger "
-                                 "window, unless Bilinear is chosen. At 3D resolution Full, FSR 3.1 and DLSS (as DLAA) "
-                                 "only smooth the edges: the best picture.",
-    [UI_MENU_UPSCALER_FSR3] = "AMD FSR 3.1", [UI_MENU_UPSCALER_DLSS] = "NVIDIA DLSS",
     [UI_MENU_ASPECT] = "Fit picture to window",
     [UI_MENU_ASPECT_DESC] = "When the window's shape differs from the game resolution's (a 16:9 picture on a 21:9 "
                             "screen): keep the picture's shape with black bars, or stretch it over the window. "
@@ -744,16 +761,42 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_RAIDERS_RES_DESC] = "Вывод, под который рисует игра, как Switch 2 на телевизоре с таким разрешением: в "
                                  "док-станции 1920 × 1080, 2560 × 1440 или 3840 × 2160; в портативном режиме 1280 × 720 "
                                  "до 1080p включительно и 1920 × 1080 выше. Чем выше, тем больше видеопамяти и времени GPU. "
-                                 "720p и 900p — для слабых GPU, интерфейс тоже станет мягче: сначала уменьшите разрешение 3D.",
-    [UI_MENU_RAIDERS_3D] = "Разрешение 3D",
-    [UI_MENU_RAIDERS_3D_DESC] = "Размер, в котором рисуется 3D, в процентах от разрешения по каждой стороне; затем картинка "
-                                "увеличивается. Интерфейс остаётся в полном разрешении. «Как на консоли» — размер Switch 2 "
-                                "(1280 × 720 при 1080p). Меньшие размеры разгружают GPU, но картинка мягче; если всё "
-                                "упирается в процессор, они не помогут. Полное чётче, но намного тяжелее для GPU. Переход на "
-                                "него — после перезапуска, остальные применяются сразу.",
-    [UI_MENU_RAIDERS_3D_GAME] = "Как на консоли (67 %)", [UI_MENU_RAIDERS_3D_FULL] = "Полное (100 %)",
+                                 "720p и 900p — для слабых GPU, интерфейс тоже станет мягче: сначала снизьте качество 3D.",
+    [UI_MENU_RAIDERS_3D] = "Качество 3D",
+    [UI_MENU_RAIDERS_3D_DESC] = "Размер, в котором рисуется 3D, в процентах от разрешения по каждой стороне. Полную картинку из "
+                                "него делает апскейлер 3D ниже. Интерфейс всегда в полном разрешении. «Качество» — размер как на "
+                                "консоли. Режимы ниже разгружают GPU, но картинка мягче; лучше всего с FSR 3, FSR 4 или DLSS. Если "
+                                "всё упирается в процессор, они не помогут. Нативное сглаживание рисует всё целиком и только "
+                                "сглаживает края; намного тяжелее для GPU. Переход на него и с него — после перезапуска, остальные "
+                                "режимы применяются сразу.",
+    [UI_MENU_RAIDERS_3D_GAME] = "Качество (67 %)", [UI_MENU_RAIDERS_3D_FULL] = "Нативное сглаживание (100 %)",
     [UI_MENU_RAIDERS_3D_BALANCED] = "Баланс (59 %)", [UI_MENU_RAIDERS_3D_PERFORMANCE] = "Производительность (50 %)",
     [UI_MENU_RAIDERS_3D_ULTRA] = "Ультрапроизводительность (33 %)",
+    [UI_MENU_SIZES] = "3D %u × %u > картинка игры %u × %u > окно %u × %u",
+    [UI_MENU_UPSCALER_UNUSED] = "не нужно: картинка игры уже в размер окна",
+    [UI_MENU_VENDOR_GROUP] = "Файлы для FSR и DLSS",
+    [UI_MENU_VENDOR_AMD] = "AMD FSR 3 и FSR 4",
+    [UI_MENU_VENDOR_AMD_DESC] = "Скачивает три файла AMD для апскейлера 3D и генерации кадров в папку «fsr» рядом с игрой. Работают "
+                                "сразу. Необязательно: без них работают встроенный FSR 3 и встроенная генерация кадров. FSR 4 "
+                                "работает на Radeon, для которых его предлагает AMD. Повторное нажатие останавливает загрузку.",
+    [UI_MENU_VENDOR_AMD_SIZE] = "скачать (73 МБ)",
+    [UI_MENU_VENDOR_AMD_ASK] = "Скачать 73 МБ со страницы AMD на GitHub? Файлы проверяются перед использованием. Они принадлежат AMD; "
+                               "скачивая их, вы принимаете лицензию AMD.",
+    [UI_MENU_VENDOR_NVIDIA] = "NVIDIA DLSS",
+    [UI_MENU_VENDOR_NVIDIA_DESC] = "Скачивает файл NVIDIA для апскейлера 3D в папку игры. Только для GeForce RTX и только после "
+                                   "перезапуска игры. Необязательно. Генерация кадров DLSS не поддерживается. Повторное нажатие "
+                                   "останавливает загрузку.",
+    [UI_MENU_VENDOR_NVIDIA_SIZE] = "скачать (59 МБ)",
+    [UI_MENU_VENDOR_NVIDIA_ASK] = "Скачать 59 МБ со страницы NVIDIA на GitHub? Файл проверяется перед использованием. Он принадлежит "
+                                  "NVIDIA; скачивая его, вы принимаете лицензию NVIDIA.",
+    [UI_MENU_VENDOR_HERE] = "установлено", [UI_MENU_VENDOR_LICENCE] = "Прочитать лицензию", [UI_MENU_VENDOR_ACCEPT] = "Принять и скачать",
+    [UI_MENU_RAIDERS_UPSCALER] = "Апскейлер 3D",
+    [UI_MENU_RAIDERS_UPSCALER_DESC] = "Экспериментально. Чем создаётся полная картинка из уменьшенного 3D. FSR 3, FSR 4 и "
+                                      "DLSS собирают детали из нескольких кадров и сглаживают края, в том числе в режиме нативного "
+                                      "сглаживания. FSR 3 встроен. Для FSR 4 нужны Windows, файлы AMD и поддерживающая его Radeon, иначе "
+                                      "работает FSR 3. Для DLSS нужны Windows, GeForce RTX и файл NVIDIA, иначе работает FSR 1. Файлы можно "
+                                      "скачать на вкладке «Дополнительно». Изменения применяются сразу.",
+    [UI_MENU_RAIDERS_UPSCALER_DLSS] = "NVIDIA DLSS",
     [UI_MENU_RAIDERS_WIDE] = "Ультраширокий экран",
     [UI_MENU_RAIDERS_WIDE_DESC] = "Расширяет изображение и обзор камеры для экрана 21:9 или 32:9: игра рисует от 2560 "
                                   "× 1080 до 3840 × 1620 (21:9) или от 3072 × 864 до 3840 × 1080 (32:9), а окно или "
@@ -764,14 +807,6 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_UPSCALER_DESC] = "Как картинка растягивается, когда окно больше разрешения игры. FSR сохраняет края и "
                               "детали чётче билинейного.",
     [UI_MENU_UPSCALER_FSR] = "AMD FSR 1", [UI_MENU_UPSCALER_BILINEAR] = "Билинейное",
-    [UI_MENU_UPSCALER_3D] = "Масштабирование 3D",
-    [UI_MENU_UPSCALER_3D_DESC] = "Как 3D увеличивается до разрешения. FSR 3.1 и DLSS собирают картинку из нескольких "
-                                 "кадров: больше деталей и устойчивее края ценой небольшой нагрузки на GPU, но за быстрыми "
-                                 "персонажами может оставаться слабый шлейф. Для DLSS нужна NVIDIA RTX; пункт появляется, "
-                                 "когда nvngx_dlss.dll лежит рядом с spr-recomp.exe. До большего окна картинку растягивает "
-                                 "FSR 1, если не выбрано билинейное. При полном разрешении 3D FSR 3.1 и DLSS (как DLAA) "
-                                 "только сглаживают края: лучшая картинка.",
-    [UI_MENU_UPSCALER_FSR3] = "AMD FSR 3.1", [UI_MENU_UPSCALER_DLSS] = "NVIDIA DLSS",
     [UI_MENU_ASPECT] = "Подгонка картинки под окно",
     [UI_MENU_ASPECT_DESC] = "Когда форма окна отличается от разрешения игры (картинка 16:9 на экране 21:9): сохранить "
                             "форму картинки с чёрными полосами или растянуть её на всё окно. Обзор камеры не расширяется.",
@@ -1389,15 +1424,38 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_RAIDERS_RES_DESC] = "게임이 렌더링하는 출력으로, 해당 해상도의 TV에 연결된 Switch 2와 같습니다. TV 모드는 "
                                  "1920 x 1080, 2560 x 1440 또는 3840 x 2160, 휴대 모드는 1080p까지 1280 x 720, 그 이상에서 "
                                  "1920 x 1080입니다. 높을수록 비디오 메모리와 GPU 시간이 더 필요합니다. 720p와 900p는 성능이 낮은 "
-                                 "GPU용이며 HUD도 흐려지므로 먼저 3D 해상도를 낮춰 보세요.",
-    [UI_MENU_RAIDERS_3D] = "3D 해상도",
-    [UI_MENU_RAIDERS_3D_DESC] = "3D를 그리는 크기로, 해상도의 각 변에 대한 백분율이며 그린 뒤 확대합니다. HUD는 전체 해상도를 유지합니다. "
-                                "콘솔은 Switch 2와 같은 크기입니다(1080p에서 1280 x 720). 더 작은 크기는 GPU 시간이 적게 들지만 "
-                                "화면이 부드러워지며, 프로세서가 한계일 때는 도움이 되지 않습니다. 전체는 더 선명하지만 GPU 부담이 "
-                                "훨씬 큽니다. 전체로 바꾸려면 재시작해야 하고, 나머지는 즉시 적용됩니다.",
-    [UI_MENU_RAIDERS_3D_GAME] = "콘솔 (67 %)", [UI_MENU_RAIDERS_3D_FULL] = "전체 (100 %)",
+                                 "GPU용이며 HUD도 흐려지므로 먼저 3D 품질을 낮춰 보세요.",
+    [UI_MENU_RAIDERS_3D] = "3D 품질",
+    [UI_MENU_RAIDERS_3D_DESC] = "3D를 그리는 크기로, 해상도의 각 변에 대한 백분율입니다. 아래의 3D 업스케일러가 이것으로 전체 화면을 만듭니다. "
+                                "HUD는 항상 전체 해상도입니다. 품질은 콘솔과 같은 크기입니다. 더 낮은 모드는 GPU 시간이 적게 들지만 화면이 "
+                                "부드러워지며, FSR 3, FSR 4 또는 DLSS와 함께 쓰는 것이 좋습니다. 프로세서가 한계일 때는 도움이 되지 않습니다. "
+                                "네이티브 AA는 전체 크기로 그리고 가장자리만 다듬으며 GPU 부담이 훨씬 큽니다. 네이티브 AA로 바꾸거나 "
+                                "되돌리려면 재시작해야 하고, 나머지는 즉시 적용됩니다.",
+    [UI_MENU_RAIDERS_3D_GAME] = "품질 (67 %)", [UI_MENU_RAIDERS_3D_FULL] = "네이티브 AA (100 %)",
     [UI_MENU_RAIDERS_3D_BALANCED] = "균형 (59 %)", [UI_MENU_RAIDERS_3D_PERFORMANCE] = "성능 (50 %)",
     [UI_MENU_RAIDERS_3D_ULTRA] = "울트라 성능 (33 %)",
+    [UI_MENU_SIZES] = "3D %u x %u > 게임 화면 %u x %u > 창 %u x %u",
+    [UI_MENU_UPSCALER_UNUSED] = "필요 없음: 게임 화면이 창과 같은 크기입니다",
+    [UI_MENU_VENDOR_GROUP] = "FSR 및 DLSS 파일",
+    [UI_MENU_VENDOR_AMD] = "AMD FSR 3 및 FSR 4",
+    [UI_MENU_VENDOR_AMD_DESC] = "3D 업스케일러와 프레임 생성에 쓰는 AMD 파일 세 개를 게임 옆 \"fsr\" 폴더에 내려받습니다. 바로 적용됩니다. 선택 사항이며, "
+                                "없으면 내장 FSR 3과 내장 프레임 생성을 씁니다. FSR 4는 AMD가 지원하는 Radeon에서 동작합니다. 다시 누르면 내려받기를 멈춥니다.",
+    [UI_MENU_VENDOR_AMD_SIZE] = "내려받기 (73 MB)",
+    [UI_MENU_VENDOR_AMD_ASK] = "AMD의 GitHub 페이지에서 73 MB를 내려받을까요? 파일은 사용하기 전에 검사합니다. 파일은 AMD의 소유이며, 내려받으면 AMD의 "
+                               "라이선스에 동의하는 것입니다.",
+    [UI_MENU_VENDOR_NVIDIA] = "NVIDIA DLSS",
+    [UI_MENU_VENDOR_NVIDIA_DESC] = "3D 업스케일러에 쓰는 NVIDIA 파일을 게임 옆에 내려받습니다. GeForce RTX 전용이며 게임을 재시작해야 적용됩니다. 선택 "
+                                   "사항입니다. DLSS 프레임 생성은 지원하지 않습니다. 다시 누르면 내려받기를 멈춥니다.",
+    [UI_MENU_VENDOR_NVIDIA_SIZE] = "내려받기 (59 MB)",
+    [UI_MENU_VENDOR_NVIDIA_ASK] = "NVIDIA의 GitHub 페이지에서 59 MB를 내려받을까요? 파일은 사용하기 전에 검사합니다. 파일은 NVIDIA의 소유이며, 내려받으면 "
+                                  "NVIDIA의 라이선스에 동의하는 것입니다.",
+    [UI_MENU_VENDOR_HERE] = "설치됨", [UI_MENU_VENDOR_LICENCE] = "라이선스 읽기", [UI_MENU_VENDOR_ACCEPT] = "동의하고 내려받기",
+    [UI_MENU_RAIDERS_UPSCALER] = "3D 업스케일러",
+    [UI_MENU_RAIDERS_UPSCALER_DESC] = "실험적 기능입니다. 작게 그린 3D로 전체 화면을 만드는 방식입니다. FSR 3, FSR 4, DLSS는 여러 프레임의 "
+                                      "세부를 모으고 가장자리도 부드럽게 하며, 3D 품질이 네이티브 AA일 때도 동작합니다. FSR 3은 내장되어 있습니다. "
+                                      "FSR 4는 Windows, AMD 파일, 지원하는 Radeon이 필요하며 없으면 FSR 3을 씁니다. DLSS는 Windows, GeForce RTX, "
+                                      "NVIDIA 파일이 필요하며 없으면 FSR 1을 씁니다. 파일은 고급 탭에서 내려받을 수 있습니다. 변경 사항은 즉시 적용됩니다.",
+    [UI_MENU_RAIDERS_UPSCALER_DLSS] = "NVIDIA DLSS",
     [UI_MENU_RAIDERS_WIDE] = "울트라와이드",
     [UI_MENU_RAIDERS_WIDE_DESC] = "21:9 또는 32:9 화면에 맞게 화면과 카메라 시야를 넓힙니다. 게임은 2560 x 1080~3840 x 1620(21:9) 또는 3072 x "
                                   "864~3840 x 1080(32:9)로 렌더링하고 창이나 화면이 이를 확대/축소합니다. 큰 크기일수록 GPU 부담이 커집니다. HUD는 가운데 "
@@ -1406,12 +1464,6 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_UPSCALER_DESC] = "창이 게임 해상도보다 클 때 화면을 확대하는 방식입니다. FSR은 바이리니어보다 가장자리와 "
                               "디테일을 더 선명하게 유지합니다.",
     [UI_MENU_UPSCALER_FSR] = "AMD FSR 1", [UI_MENU_UPSCALER_BILINEAR] = "바이리니어",
-    [UI_MENU_UPSCALER_3D] = "업스케일러",
-    [UI_MENU_UPSCALER_3D_DESC] = "3D를 해상도에 맞게 확대하는 방식입니다. FSR 3.1과 DLSS는 여러 프레임을 모아 화면을 만들어 GPU를 조금 더 쓰는 대신 "
-                                 "디테일이 세밀하고 가장자리가 안정적이지만, 빠른 캐릭터 뒤에 옅은 잔상이 남을 수 있습니다. DLSS는 NVIDIA RTX가 필요하며 "
-                                 "nvngx_dlss.dll이 spr-recomp.exe 옆에 있을 때 표시됩니다. 더 큰 창으로는 바이리니어를 고르지 않는 한 FSR 1이 확대합니다. "
-                                 "3D 해상도가 전체이면 FSR 3.1과 DLSS(DLAA)는 가장자리만 다듬으며, 화질이 가장 좋습니다.",
-    [UI_MENU_UPSCALER_FSR3] = "AMD FSR 3.1", [UI_MENU_UPSCALER_DLSS] = "NVIDIA DLSS",
     [UI_MENU_ASPECT] = "창에 화면 맞추기",
     [UI_MENU_ASPECT_DESC] = "창의 비율이 게임 해상도와 다를 때(21:9 화면의 16:9 영상): 검은 여백으로 영상 비율을 "
                             "유지하거나, 창 전체로 늘립니다. 카메라 시야는 넓어지지 않습니다.",

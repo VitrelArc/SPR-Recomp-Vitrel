@@ -59,7 +59,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"FPS_LIMIT", "frame rate"}, {"FPS60", "frame rate"},
     {"REALTIME", "frame rate"}, {"CLOTH_REALTIME", "frame rate"}, {"HIGHFPS_FIX", "frame rate"},
     {"FULLSCREEN", "display"}, {"WINDOW_MODE", "display"}, {"WINDOW_SIZE", "display"}, {"WINDOW_POS", "display"}, {"WINDOW_NOFOCUS", "display"}, {"PERF_OVERLAY", "display"}, {"VK_PRESENT", "display"},
-    {"GPU_INDEX", "display"}, {"GPU_NAME", "display"}, {"OUTPUT_RES", "display"}, {"RENDER_SCALE", "display"}, {"RAIDERS_RES", "display"}, {"RAIDERS_3D", "display"}, {"RAIDERS_WIDE", "display"}, {"UPSCALER", "display"},
+    {"GPU_INDEX", "display"}, {"GPU_NAME", "display"}, {"OUTPUT_RES", "display"}, {"RENDER_SCALE", "display"}, {"RAIDERS_RES", "display"}, {"RAIDERS_3D", "display"}, {"RAIDERS_UPSCALER", "display"}, {"RAIDERS_WIDE", "display"}, {"UPSCALER", "display"},
     {"ULTRAWIDE", "display"}, {"HUD_POSITION", "display"},
     {"SHARPNESS", "display"}, {"SMAA", "display"}, {"FRAME_GEN", "display"}, {"OBJECT_MOTION", "display"}, {"ASPECT", "display"}, {"FOV", "display"}, {"COLOR_PRESET", "display"},
     {"COLOR_BRIGHTNESS", "display"}, {"COLOR_CONTRAST", "display"}, {"COLOR_SATURATION", "display"},
@@ -251,6 +251,25 @@ static void add(char *key, char *value, int line) {
     entries[n_entries++] = (CfgEntry){strdup(key), strdup(value), 0, 0};
 }
 
+static CfgEntry *entry_of(const char *key) {
+    for (int i = 0; i < n_entries; i++)
+        if (!strcmp(entries[i].key, key)) return &entries[i];
+    return NULL;
+}
+
+// The settings file of another build of SPR Recomp for Raiders can choose fsr3 or dlss for the 3D with `upscaler`, which here
+// is the scaling to the window. It is read as raiders_upscaler when that is not set; the file stays as it is.
+static void read_3d_upscaler(void) {
+    CfgEntry *up = entry_of("UPSCALER");
+    if (strcmp(rt_game_target, "raiders") || !up || (strcmp(up->value, "fsr3") && strcmp(up->value, "dlss"))) return;
+    if (!entry_of("RAIDERS_UPSCALER") && n_entries < CFG_MAX_KEYS) {
+        entries[n_entries++] = (CfgEntry){strdup("RAIDERS_UPSCALER"), strdup(up->value), 0, 0};
+        rt_log("cfg: upscaler = %s in the settings file is read as raiders_upscaler = %s", up->value, up->value);
+    }
+    free(up->value);
+    up->value = strdup("fsr");   // what scales to the window beside it
+}
+
 int cfg_load(const char *path) {
     clear();
     uint64_t size = 0;
@@ -274,6 +293,7 @@ int cfg_load(const char *path) {
         p = eol + 1;
     }
     free(data);
+    read_3d_upscaler();
     return 1;
 }
 

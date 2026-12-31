@@ -128,6 +128,8 @@ void vk_crumbs_report_address(uint64_t address);
 // the blit). All its writes must be submitted to gfx_queue before the call (queue order does the rest). Starts the
 // window on first use. A minimised window or a lost swapchain skips the frame. Calls serialise on an internal lock.
 void vk_present_image(VkImage src, VkImageLayout layout, VkFormat fmt, int w, int h, const int crop[4]);
+// The size of the last picture shown, before it is scaled to the window: width << 32 | height. Atomic.
+extern uint64_t vk_present_picture;
 // vk_present_image split in two: vk_present_blit submits the blit and leaves the present waiting, vk_present_flip
 // queues it. The next blit or a swapchain rebuild queues a waiting present first.
 void vk_present_blit(VkImage src, VkImageLayout layout, VkFormat fmt, int w, int h, const int crop[4]);
@@ -455,7 +457,13 @@ uint32_t vk_texture_slots_gen(void);
 // its storage address is created, dropped, released or taken back into use. Unlocked; read it before the lookup it
 // guards (a lookup may create an entry). 0 when the slot was never registered: nothing is kept under 0.
 uint64_t vk_texture_slot_token(const dpool_ref *pool, int id);
-uint32_t vk_sampler_gen(void);                      // changes whenever a sampler slot is registered
+uint32_t vk_sampler_gen(void);                      // changes whenever a sampler slot is registered or vk_sampler_sharpen's answer does
+// Raiders' upscalers (vk_upscale.c): the scene is drawn small, but its textures are to have the detail of the output.
+// While bias is not 0, vk_sampler_sharp_by_id_locked gives a slot's sampler with that much added to its mip level; for a
+// slot without mip levels or with a compare its own. Replay thread.
+void vk_sampler_sharpen(float bias);
+int vk_sampler_sharpened(void);
+VkSampler vk_sampler_sharp_by_id_locked(const dpool_ref *pool, int id);
 void vk_texture_gpu_written(const tex_t *t);        // rendered or copied into by the GPU: no re-upload from storage
 void vk_texture_storage_bound_locked(const VkTexImage *img);   // bound as a storage image in the recording submission
 uint64_t vk_texture_last_write(const tex_t *t);    // timeline value of the newest submission recorded to write it; 0: none
@@ -484,22 +492,19 @@ void vk_texture_new_submit(void);                   // a queue submit starts: dr
 uint32_t vk_texture_epoch(void);                    // the write-watch snapshot epoch vk_texture_new_submit started
 VkSampler vk_sampler_by_id(const dpool_ref *pool, int id);
 VkSampler vk_sampler_for(const samp_par *s);        // cached by content
-void vk_sampler_scene_bias(float bias);             // mipmap bias of the scene's textures under DLSS and FSR 3.1
 int vk_sampler_params(const dpool_ref *pool, int id, samp_par *out);
-// DLSS (experimental, NVIDIA on Windows) or FSR 3.1 (Splatoon Raiders) in place of the game's upscaler (vk_dlss.c,
-// upscaler = dlss or fsr3). vk_dlss_wanted: the setting asks for one of them and it has not failed yet.
-// vk_dlss_available (host.h): DLSS can be chosen here. vk_dlss_instance_exts / vk_dlss_device_exts: the extensions NVIDIA
+// DLSS in place of the game's upscaler (vk_dlss.c, upscaler = dlss, experimental, NVIDIA on Windows). vk_dlss_wanted:
+// the setting asks for it and nothing has failed yet. vk_dlss_instance_exts / vk_dlss_device_exts: the extensions NVIDIA
 // NGX asks for (at most max into out; the instance call loads the NGX core first). vk_dlss_record: DLSS of in (sampled,
 // GENERAL) into out (storage, GENERAL), recorded into cb, the replay's command buffer, behind the caller's full barrier;
 // fence is the value its submission signals. 1 = recorded (the caller forgets the bound state and puts a full barrier
 // after it); 0 = nothing recorded, the game's upscaler runs (after a failure for the rest of the run); -1 = NGX failed
 // after it may have recorded its own binds: the caller forgets the bound state and binds again before the game's one.
 int vk_dlss_wanted(void);
+int vk_dlss_prepare(void);   // before the device: DLSS may be used, so NGX's extensions are needed
 int vk_dlss_instance_exts(const char **out, int max);
 int vk_dlss_device_exts(const char **out, int max);
 int vk_dlss_record(VkCommandBuffer cb, uint64_t fence, const VkTexImage *in, const VkTexImage *out);
-// The same into an RGBA16F image of vk_dlss.c's own, ow x oh; *view is its view (sampled, GENERAL).
-int vk_dlss_record_own(VkCommandBuffer cb, uint64_t fence, const VkTexImage *in, uint32_t ow, uint32_t oh, VkImageView *view);
 void vk_dlss_release(void);   // device idle, before it goes away
 
 // ---- submission, synchronisation, completion (vk_sync.c, vk_backend.c)

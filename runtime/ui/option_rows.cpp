@@ -110,8 +110,9 @@ void opt_focus_key(const char *key) { snprintf(g_focus_key, sizeof g_focus_key, 
 
 void opt_reserve_bottom(float h) { g_bottom = h; }
 
-void opt_disable_next(UiTextId note) {
+void opt_disable_next(UiTextId note, bool shows_off, bool shows_on) {
     g_disable_next = true;
+    g_disable_off = shows_off, g_disable_on = shows_on;
     g_disable_note = note;
 }
 
@@ -304,7 +305,7 @@ int opt_save_tick(int force) {
 bool opt_toggle(const char *key, UiTextId label, UiTextId desc, bool inverted) {
     const CfgMeta *m = cfg_meta(key);
     bool set = cfg_bool(key) != 0, def = m && strcmp(m->def, "0") != 0;
-    bool on = set != inverted;   // what the row shows
+    bool on = (set != inverted && !(g_disable_next && g_disable_off)) || (g_disable_next && g_disable_on);   // what the row shows
     RowView v = {menu_text(on ? UI_MENU_ON : UI_MENU_OFF), set == def, false, NULL};
     v.pill = on ? 1 : 2;
     if (!row(key, label, desc, v)) return false;   // any step flips it

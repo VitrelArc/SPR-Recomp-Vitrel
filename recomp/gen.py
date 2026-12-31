@@ -682,9 +682,9 @@ def main():
         try:
             table = raiders_timing.merge(table, raiders_3d.resolve(args.exefs / 'main', mods), mods)
         except patches.PatchError as error:
-            print(f'Raiders 3D sizes unavailable: {error}', flush=True)
+            print(f'Raiders 3D quality modes unavailable: {error}', flush=True)
         else:
-            print('Raiders 3D sizes: the size call matched', flush=True)
+            print('Raiders 3D quality modes: the size call matched', flush=True)
         import raiders_net      # Online Play and Local Play start LAN Play, set raidersnet
         try:
             table = raiders_timing.merge(table, raiders_net.resolve(args.exefs / 'main', mods), mods)
