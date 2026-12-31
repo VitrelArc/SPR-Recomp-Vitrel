@@ -50,7 +50,38 @@ static const char *const text_en[UI_TEXT_COUNT] = {
 
     [UI_MENU_TITLE] = "Settings",
     [UI_MENU_TAB_SCREEN] = "Screen", [UI_MENU_TAB_GAME] = "Game", [UI_MENU_TAB_SOUND] = "Sound",
-    [UI_MENU_TAB_CONTROLS] = "Controls", [UI_MENU_TAB_MENU] = "Menu", [UI_MENU_TAB_ADVANCED] = "Advanced",
+    [UI_MENU_TAB_CONTROLS] = "Controls", [UI_MENU_TAB_MENU] = "Menu", [UI_MENU_TAB_CHEATS] = "Mods/Cheats",
+    [UI_MENU_TAB_ADVANCED] = "Advanced",
+    [UI_MENU_TAB_SCALING] = "Frame gen & upscaling",
+    [UI_MENU_CHEAT_VERSION] = "Needs game update 1.1.0 (65536), this is another version",
+    [UI_MENU_CHEAT_GROUP_INK] = "Ink color",
+    [UI_MENU_CHEAT_INK_OVERRIDE] = "Override ink color",
+    [UI_MENU_CHEAT_INK_OVERRIDE_DESC] = "Replaces your player's ink color everywhere (ground, shots, splashes, tank, character and HUD) while leaving enemy ink unchanged. Changes apply live without touching your save.",
+    [UI_MENU_CHEAT_INK_ORIGINAL] = "Original",
+    [UI_MENU_CHEAT_INK_NEW] = "New",
+    [UI_MENU_CHEAT_INK_PRESETS] = "Presets",
+    [UI_MENU_CHEAT_INK_RESET] = "Reset color",
+    [UI_MENU_CHEAT_INK_ACCENTS] = "Accents match the ink",
+    [UI_MENU_CHEAT_INK_ACCENTS_DESC] = "For your own ink color: the bow's dots over an enemy and some glows take the hue of the ink. Off: the game's own look, which shifts their hue away from the ink (its blue ink has purple dots).",
+    [UI_MENU_CHEAT_INK_FLOOR] = "Floor ink matches the preview",
+    [UI_MENU_CHEAT_INK_FLOOR_DESC] = "For your own ink color: ink on the ground follows the brightness of the color you picked. Off: the game's own look, which depends on the light of the place. It is made for bright colors, so in sunlight a color below about 75 % brightness turns dark on the ground and then black.",
+    [UI_MENU_CHEAT_INK_HUE] = "Hue",
+    [UI_MENU_CHEAT_INK_SAT] = "Saturation",
+    [UI_MENU_CHEAT_INK_VAL] = "Brightness",
+    [UI_MENU_CHEAT_GROUP_PLAY] = "Gameplay",
+    [UI_MENU_CHEAT_GOD] = "God mode",
+    [UI_MENU_CHEAT_GOD_DESC] = "Your player takes no damage from enemy attacks, hazards or enemy ink, and armor does not break. Falling into water or off the map puts you back on land, and your health is given back. Enemies and allies are unaffected. Applies live without touching your save.",
+    [UI_MENU_CHEAT_INF_INK] = "Infinite ink",
+    [UI_MENU_CHEAT_INF_INK_DESC] = "All weapons and dodges cost no ink and keep your ink tank full at 100 %. Applies live without touching your save.",
+    [UI_MENU_CHEAT_NO_CD] = "No cooldowns",
+    [UI_MENU_CHEAT_NO_CD_DESC] = "Removes cooldown timers on all three equipped gadgets and on the tank ability so they can be used again right away. The Showstopper gauge is unaffected. Applies live without touching your save.",
+    [UI_MENU_CHEAT_SPECIAL] = "Showstopper always ready",
+    [UI_MENU_CHEAT_SPECIAL_DESC] = "Keeps the Showstopper gauge full, so it is always ready. A Showstopper in use still ends normally, then the gauge is full again right away. Applies live without touching your save.",
+    [UI_MENU_CHEAT_STYLE_BUFF] = "Endless tank ability",
+    [UI_MENU_CHEAT_STYLE_BUFF_DESC] = "Once your tank's ability has started, it keeps going until you turn this off or the stage ends. Tank Torrent and Tank Vortex start again by themselves each time they run out. Your tank needs to have an ability. Applies live without touching your save.",
+    [UI_MENU_CHEAT_ENEMY_DMG] = "Enemy damage multiplier",
+    [UI_MENU_CHEAT_ENEMY_DMG_DESC] = "Multiplies damage dealt to enemies and bosses by the chosen factor (1.5x to 10x, not one-hit kill). The player, allies, and friendly objects are unaffected. Applies live without touching your save.",
+    [UI_MENU_CHEAT_ENEMY_DMG_MULT] = "Multiplier",
     [UI_MENU_CONTINUE] = "Continue", [UI_MENU_QUIT] = "Quit game",
     [UI_MENU_ON] = "On", [UI_MENU_OFF] = "Off", [UI_MENU_AUTO] = "Automatic", [UI_MENU_DEFAULT_MARK] = "default",
     [UI_MENU_AFTER_RESTART] = "after restart", [UI_MENU_SET_BY_ENV] = "set by environment variable",
@@ -702,7 +733,38 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
 
     [UI_MENU_TITLE] = "Настройки",
     [UI_MENU_TAB_SCREEN] = "Экран", [UI_MENU_TAB_GAME] = "Игра", [UI_MENU_TAB_SOUND] = "Звук",
-    [UI_MENU_TAB_CONTROLS] = "Управление", [UI_MENU_TAB_MENU] = "Меню", [UI_MENU_TAB_ADVANCED] = "Дополнительно",
+    [UI_MENU_TAB_CONTROLS] = "Управление", [UI_MENU_TAB_MENU] = "Меню", [UI_MENU_TAB_CHEATS] = "Моды/читы",
+    [UI_MENU_TAB_ADVANCED] = "Дополнительно",
+    [UI_MENU_TAB_SCALING] = "Кадры и апскейлинг",
+    [UI_MENU_CHEAT_VERSION] = "Нужно обновление игры 1.1.0 (65536): эта сборка сделана из другой версии игры",
+    [UI_MENU_CHEAT_GROUP_INK] = "Цвет чернил",
+    [UI_MENU_CHEAT_INK_OVERRIDE] = "Замена цвета чернил",
+    [UI_MENU_CHEAT_INK_OVERRIDE_DESC] = "Заменяет цвет чернил игрока везде (земля, выстрелы, брызги, баллон, персонаж и интерфейс), не меняя чернила врагов. Применяется сразу и не трогает сохранение.",
+    [UI_MENU_CHEAT_INK_ORIGINAL] = "Исходный",
+    [UI_MENU_CHEAT_INK_NEW] = "Новый",
+    [UI_MENU_CHEAT_INK_PRESETS] = "Пресеты",
+    [UI_MENU_CHEAT_INK_RESET] = "Сбросить цвет",
+    [UI_MENU_CHEAT_INK_ACCENTS] = "Акценты в цвет чернил",
+    [UI_MENU_CHEAT_INK_ACCENTS_DESC] = "Для своего цвета чернил: точки прицела лука на враге и некоторые блики берут оттенок чернил. Выкл.: как в самой игре, где их оттенок сдвинут (у синих чернил точки фиолетовые).",
+    [UI_MENU_CHEAT_INK_FLOOR] = "Чернила на земле как в образце",
+    [UI_MENU_CHEAT_INK_FLOOR_DESC] = "Для своего цвета чернил: яркость чернил на земле следует яркости выбранного цвета. Выкл.: как в самой игре, где она зависит от освещения места. Формула игры рассчитана на яркие цвета, поэтому на солнце цвет ниже примерно 75 % яркости на земле темнеет, а затем чернеет.",
+    [UI_MENU_CHEAT_INK_HUE] = "Оттенок",
+    [UI_MENU_CHEAT_INK_SAT] = "Насыщенность",
+    [UI_MENU_CHEAT_INK_VAL] = "Яркость",
+    [UI_MENU_CHEAT_GROUP_PLAY] = "Игровой процесс",
+    [UI_MENU_CHEAT_GOD] = "Режим бога",
+    [UI_MENU_CHEAT_GOD_DESC] = "Игрок не получает урон от атак врагов, ловушек и вражеских чернил, а броня не ломается. После падения в воду или за пределы карты вы возвращаетесь на сушу, и здоровье восстанавливается. На врагов и союзников не влияет. Применяется сразу и не трогает сохранение.",
+    [UI_MENU_CHEAT_INF_INK] = "Бесконечные чернила",
+    [UI_MENU_CHEAT_INF_INK_DESC] = "Оружие и уклонения не тратят чернила и держат баллон полным на 100 %. Применяется сразу и не трогает сохранение.",
+    [UI_MENU_CHEAT_NO_CD] = "Без перезарядки",
+    [UI_MENU_CHEAT_NO_CD_DESC] = "Убирает время перезарядки всех трёх гаджетов и способности баллона (Tank Torrent и других), позволяя использовать их сразу снова. Шкала Showstopper не затрагивается. Применяется сразу и не трогает сохранение.",
+    [UI_MENU_CHEAT_SPECIAL] = "Showstopper всегда готов",
+    [UI_MENU_CHEAT_SPECIAL_DESC] = "Держит шкалу Showstopper полной, чтобы его всегда можно было применить. Активный Showstopper завершается как обычно, и шкала сразу заполняется снова. Применяется сразу и не трогает сохранение.",
+    [UI_MENU_CHEAT_STYLE_BUFF] = "Бесконечная способность баллона",
+    [UI_MENU_CHEAT_STYLE_BUFF_DESC] = "Начавшаяся способность баллона действует, пока чит не выключен или этап не завершится. Tank Torrent и Tank Vortex каждый раз запускаются снова сами. У баллона должна быть способность. Применяется сразу и не трогает сохранение.",
+    [UI_MENU_CHEAT_ENEMY_DMG] = "Множитель урона врагам",
+    [UI_MENU_CHEAT_ENEMY_DMG_DESC] = "Умножает урон по врагам и боссам на выбранный множитель (от 1.5x до 10x, без мгновенного убийства). Игрок, союзники и дружественные объекты не затрагиваются. Применяется сразу и не трогает сохранение.",
+    [UI_MENU_CHEAT_ENEMY_DMG_MULT] = "Множитель",
     [UI_MENU_CONTINUE] = "Продолжить", [UI_MENU_QUIT] = "Выйти из игры",
     [UI_MENU_ON] = "Вкл.", [UI_MENU_OFF] = "Выкл.", [UI_MENU_AUTO] = "Автоматически",
     [UI_MENU_DEFAULT_MARK] = "по умолчанию",
@@ -1368,7 +1430,38 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
 
     [UI_MENU_TITLE] = "설정",
     [UI_MENU_TAB_SCREEN] = "화면", [UI_MENU_TAB_GAME] = "게임", [UI_MENU_TAB_SOUND] = "사운드",
-    [UI_MENU_TAB_CONTROLS] = "조작", [UI_MENU_TAB_MENU] = "메뉴", [UI_MENU_TAB_ADVANCED] = "고급",
+    [UI_MENU_TAB_CONTROLS] = "조작", [UI_MENU_TAB_MENU] = "메뉴", [UI_MENU_TAB_CHEATS] = "모드/치트",
+    [UI_MENU_TAB_ADVANCED] = "고급",
+    [UI_MENU_TAB_SCALING] = "프레임 생성 · 업스케일링",
+    [UI_MENU_CHEAT_VERSION] = "게임 업데이트 1.1.0(65536)이 필요합니다. 이 빌드는 다른 게임 버전으로 만들어졌습니다",
+    [UI_MENU_CHEAT_GROUP_INK] = "잉크 색상",
+    [UI_MENU_CHEAT_INK_OVERRIDE] = "잉크 색상 변경",
+    [UI_MENU_CHEAT_INK_OVERRIDE_DESC] = "플레이어의 잉크 색상(바닥, 탄환, 튀김, 잉크 탱크, 캐릭터, HUD)을 선택한 색으로 실시간 변경합니다. 적 잉크와 저장 데이터는 건드리지 않습니다.",
+    [UI_MENU_CHEAT_INK_ORIGINAL] = "원래 색상",
+    [UI_MENU_CHEAT_INK_NEW] = "새 색상",
+    [UI_MENU_CHEAT_INK_PRESETS] = "프리셋",
+    [UI_MENU_CHEAT_INK_RESET] = "색상 초기화",
+    [UI_MENU_CHEAT_INK_ACCENTS] = "강조 색을 잉크에 맞춤",
+    [UI_MENU_CHEAT_INK_ACCENTS_DESC] = "직접 고른 잉크 색상에 적용됩니다. 적을 조준할 때 활의 점과 일부 빛 효과가 잉크와 같은 색조가 됩니다. 끄면 게임 원래대로 색조가 달라집니다(파란 잉크는 보라색 점).",
+    [UI_MENU_CHEAT_INK_FLOOR] = "바닥 잉크를 미리보기에 맞춤",
+    [UI_MENU_CHEAT_INK_FLOOR_DESC] = "직접 고른 잉크 색상에 적용됩니다. 바닥 잉크의 밝기가 선택한 색의 밝기를 따릅니다. 끄면 게임 원래대로 장소의 조명에 따라 달라집니다. 게임의 계산식은 밝은 색에 맞춰져 있어 햇빛 아래에서는 밝기가 약 75%보다 낮은 색이 바닥에서 어두워지다가 검게 변합니다.",
+    [UI_MENU_CHEAT_INK_HUE] = "색상",
+    [UI_MENU_CHEAT_INK_SAT] = "채도",
+    [UI_MENU_CHEAT_INK_VAL] = "밝기",
+    [UI_MENU_CHEAT_GROUP_PLAY] = "게임플레이",
+    [UI_MENU_CHEAT_GOD] = "무적 모드",
+    [UI_MENU_CHEAT_GOD_DESC] = "적의 공격, 위험 요소, 적 잉크로 피해를 입지 않으며 방어구도 깨지지 않습니다. 물이나 맵 밖으로 떨어지면 땅으로 돌아오고 체력도 회복됩니다. 적과 아군에는 영향을 주지 않으며 저장 데이터를 건드리지 않고 즉시 적용됩니다.",
+    [UI_MENU_CHEAT_INF_INK] = "무한 잉크",
+    [UI_MENU_CHEAT_INF_INK_DESC] = "모든 무기와 회피가 잉크를 소모하지 않으며 잉크 탱크를 100%로 유지합니다. 저장 데이터를 건드리지 않고 즉시 적용됩니다.",
+    [UI_MENU_CHEAT_NO_CD] = "쿨타임 없음",
+    [UI_MENU_CHEAT_NO_CD_DESC] = "장착한 3개 가젯과 탱크 기술의 쿨타임을 없애 바로 다시 사용할 수 있게 합니다. 오의 게이지는 변하지 않습니다. 저장 데이터를 건드리지 않고 즉시 적용됩니다.",
+    [UI_MENU_CHEAT_SPECIAL] = "오의 게이지 항상 가득",
+    [UI_MENU_CHEAT_SPECIAL_DESC] = "오의 게이지를 항상 가득 채워 언제든 바로 발동할 수 있게 합니다. 발동 중인 오의는 정상 종료된 뒤 게이지가 즉시 다시 가득 찹니다. 저장 데이터를 건드리지 않고 즉시 적용됩니다.",
+    [UI_MENU_CHEAT_STYLE_BUFF] = "탱크 기술 무한 지속",
+    [UI_MENU_CHEAT_STYLE_BUFF_DESC] = "탱크 기술이 발동되면 이 설정을 끄거나 스테이지가 끝날 때까지 유지됩니다. 탱크 스트림과 탱크 테리토리는 끝날 때마다 자동으로 다시 발동합니다. 기술이 있는 탱크가 필요합니다. 저장 데이터를 건드리지 않고 즉시 적용됩니다.",
+    [UI_MENU_CHEAT_ENEMY_DMG] = "적 피해 배율",
+    [UI_MENU_CHEAT_ENEMY_DMG_DESC] = "적과 보스에게 주는 피해를 선택한 배율(1.5배~10배, 즉사 아님)로 늘립니다. 플레이어, 아군, 아군 오브젝트에는 영향을 주지 않으며 저장 데이터를 건드리지 않고 즉시 적용됩니다.",
+    [UI_MENU_CHEAT_ENEMY_DMG_MULT] = "배율",
     [UI_MENU_CONTINUE] = "계속하기", [UI_MENU_QUIT] = "게임 종료",
     [UI_MENU_ON] = "켜기", [UI_MENU_OFF] = "끄기", [UI_MENU_AUTO] = "자동", [UI_MENU_DEFAULT_MARK] = "기본값",
     [UI_MENU_AFTER_RESTART] = "재시작 후 적용", [UI_MENU_SET_BY_ENV] = "환경 변수로 설정됨",
@@ -2042,16 +2135,12 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
                                   "fenêtre ou l'écran met l'image à l'échelle ; les grandes tailles chargent plus la "
                                   "carte graphique. L'interface garde ses proportions dans une zone 16:9 au centre. "
                                   "Remplace Résolution tant que c'est activé. Redémarrez pour appliquer.",
-    [UI_MENU_RAIDERS_3D] = "Résolution 3D",
-    [UI_MENU_RAIDERS_3D_DESC] = "Taille à laquelle la 3D est dessinée, en pourcentage de la résolution de chaque côté, "
-                                "avant d'être agrandie. L'interface garde la résolution complète. Console est la "
-                                "taille de la Switch 2 (1280 x 720 en 1080p). Les tailles plus petites soulagent la "
-                                "carte graphique et sont plus floues ; elles n'aident pas quand c'est le processeur "
-                                "qui limite. Complète est plus nette et bien plus lourde pour la carte graphique. "
-                                "Passer à Complète ou en sortir demande un redémarrage, les autres choix s'appliquent "
-                                "tout de suite.",
-    [UI_MENU_RAIDERS_3D_GAME] = "Console (67 %)",
-    [UI_MENU_RAIDERS_3D_FULL] = "Complète (100 %)",
+    [UI_MENU_RAIDERS_UPSCALER] = "Mise à l'échelle de la 3D",
+    [UI_MENU_TAB_SCALING] = "Images et échelle",
+    [UI_MENU_TAB_CHEATS] = "Mods/Triche",
+    [UI_MENU_RAIDERS_3D] = "Qualité 3D",
+    [UI_MENU_RAIDERS_3D_GAME] = "Qualité (67 %)",
+    [UI_MENU_RAIDERS_3D_FULL] = "AA natif (100 %)",
     [UI_MENU_RAIDERS_3D_BALANCED] = "Équilibrée (59 %)",
     [UI_MENU_RAIDERS_3D_PERFORMANCE] = "Performance (50 %)",
     [UI_MENU_RAIDERS_3D_ULTRA] = "Ultra performance (33 %)",
@@ -2537,15 +2626,12 @@ static const char *const text_de[UI_TEXT_COUNT] = {
                                   "Fenster oder Bildschirm skalieren es; größere Größen kosten mehr GPU-Zeit. Das HUD "
                                   "behält seine Form in einem mittigen 16:9-Bereich. Ersetzt Auflösung, solange es an "
                                   "ist. Wirkt nach einem Neustart.",
-    [UI_MENU_RAIDERS_3D] = "3D-Auflösung",
-    [UI_MENU_RAIDERS_3D_DESC] = "Wie groß die 3D-Szene vor dem Hochskalieren gezeichnet wird, in Prozent der Auflösung "
-                                "je Seite. Das HUD behält die volle Auflösung. Konsole ist die Größe der Switch 2 "
-                                "(1280 x 720 bei 1080p). Kleinere Größen entlasten die GPU und wirken weicher; sie "
-                                "helfen nicht, wenn der Prozessor bremst. Voll ist schärfer und fordert die GPU viel "
-                                "stärker. Ein Wechsel zu oder von Voll braucht einen Neustart, die anderen wirken "
-                                "sofort.",
-    [UI_MENU_RAIDERS_3D_GAME] = "Konsole (67 %)",
-    [UI_MENU_RAIDERS_3D_FULL] = "Voll (100 %)",
+    [UI_MENU_RAIDERS_UPSCALER] = "3D-Upscaler",
+    [UI_MENU_TAB_SCALING] = "Bilder und Skalierung",
+    [UI_MENU_TAB_CHEATS] = "Mods/Cheats",
+    [UI_MENU_RAIDERS_3D] = "3D-Qualität",
+    [UI_MENU_RAIDERS_3D_GAME] = "Qualität (67 %)",
+    [UI_MENU_RAIDERS_3D_FULL] = "Natives AA (100 %)",
     [UI_MENU_RAIDERS_3D_BALANCED] = "Ausgewogen (59 %)",
     [UI_MENU_RAIDERS_3D_PERFORMANCE] = "Leistung (50 %)",
     [UI_MENU_RAIDERS_3D_ULTRA] = "Ultra-Leistung (33 %)",
@@ -2989,15 +3075,12 @@ static const char *const text_es[UI_TEXT_COUNT] = {
                                   "la ventana o la pantalla la escala; los tamaños grandes exigen más GPU. La interfaz "
                                   "conserva sus proporciones en una zona 16:9 centrada. Sustituye a Resolución "
                                   "mientras está activado. Reinicia para aplicarlo.",
-    [UI_MENU_RAIDERS_3D] = "Resolución 3D",
-    [UI_MENU_RAIDERS_3D_DESC] = "Tamaño al que se dibuja el 3D, en porcentaje de la resolución por lado, antes de "
-                                "ampliarlo. La interfaz conserva la resolución completa. Consola es el tamaño de la "
-                                "Switch 2 (1280 x 720 a 1080p). Los tamaños menores exigen menos GPU y se ven más "
-                                "suaves; no ayudan si el límite es el procesador. Completa es más nítida y mucho más "
-                                "pesada para la GPU. Pasar a Completa o salir de ella requiere reiniciar; las demás se "
-                                "aplican al momento.",
-    [UI_MENU_RAIDERS_3D_GAME] = "Consola (67 %)",
-    [UI_MENU_RAIDERS_3D_FULL] = "Completa (100 %)",
+    [UI_MENU_RAIDERS_UPSCALER] = "Escalador 3D",
+    [UI_MENU_TAB_SCALING] = "Fotogramas y escalado",
+    [UI_MENU_TAB_CHEATS] = "Mods/Trucos",
+    [UI_MENU_RAIDERS_3D] = "Calidad 3D",
+    [UI_MENU_RAIDERS_3D_GAME] = "Calidad (67 %)",
+    [UI_MENU_RAIDERS_3D_FULL] = "AA nativo (100 %)",
     [UI_MENU_RAIDERS_3D_BALANCED] = "Equilibrada (59 %)",
     [UI_MENU_RAIDERS_3D_PERFORMANCE] = "Rendimiento (50 %)",
     [UI_MENU_RAIDERS_3D_ULTRA] = "Ultrarrendimiento (33 %)",
@@ -3442,15 +3525,12 @@ static const char *const text_it[UI_TEXT_COUNT] = {
                                   "o lo schermo la ridimensiona; le dimensioni maggiori richiedono più GPU. "
                                   "L'interfaccia mantiene le proporzioni in un'area 16:9 al centro. Sostituisce "
                                   "Risoluzione finché è attivo. Riavvia per applicare.",
-    [UI_MENU_RAIDERS_3D] = "Risoluzione 3D",
-    [UI_MENU_RAIDERS_3D_DESC] = "Dimensione a cui è disegnato il 3D, in percentuale della risoluzione per lato, prima "
-                                "di essere ingrandito. L'interfaccia mantiene la risoluzione piena. Console è la "
-                                "dimensione della Switch 2 (1280 x 720 a 1080p). Dimensioni minori richiedono meno GPU "
-                                "e sono più morbide; non aiutano quando il limite è il processore. Piena è più nitida "
-                                "e molto più pesante per la GPU. Passare a Piena o uscirne richiede un riavvio, le "
-                                "altre valgono subito.",
-    [UI_MENU_RAIDERS_3D_GAME] = "Console (67 %)",
-    [UI_MENU_RAIDERS_3D_FULL] = "Piena (100 %)",
+    [UI_MENU_RAIDERS_UPSCALER] = "Upscaler 3D",
+    [UI_MENU_TAB_SCALING] = "Fotogrammi e scalatura",
+    [UI_MENU_TAB_CHEATS] = "Mod/Trucchi",
+    [UI_MENU_RAIDERS_3D] = "Qualità 3D",
+    [UI_MENU_RAIDERS_3D_GAME] = "Qualità (67 %)",
+    [UI_MENU_RAIDERS_3D_FULL] = "AA nativo (100 %)",
     [UI_MENU_RAIDERS_3D_BALANCED] = "Bilanciata (59 %)",
     [UI_MENU_RAIDERS_3D_PERFORMANCE] = "Prestazioni (50 %)",
     [UI_MENU_RAIDERS_3D_ULTRA] = "Ultra prestazioni (33 %)",
@@ -3887,14 +3967,12 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
                                   "ou a tela ajusta a imagem; tamanhos maiores exigem mais GPU. A interface mantém as "
                                   "proporções em uma área 16:9 no centro. Substitui Resolução enquanto está ligado. "
                                   "Reinicie para aplicar.",
-    [UI_MENU_RAIDERS_3D] = "Resolução 3D",
-    [UI_MENU_RAIDERS_3D_DESC] = "Tamanho em que o 3D é desenhado, em porcentagem da resolução de cada lado, antes de "
-                                "ser ampliado. A interface mantém a resolução completa. Console é o tamanho do Switch "
-                                "2 (1280 x 720 em 1080p). Tamanhos menores exigem menos GPU e ficam mais suaves; não "
-                                "ajudam quando o limite é o processador. Completa é mais nítida e muito mais pesada "
-                                "para a GPU. Ir para Completa ou sair dela exige reiniciar; as outras valem na hora.",
-    [UI_MENU_RAIDERS_3D_GAME] = "Console (67 %)",
-    [UI_MENU_RAIDERS_3D_FULL] = "Completa (100 %)",
+    [UI_MENU_RAIDERS_UPSCALER] = "Upscaler 3D",
+    [UI_MENU_TAB_SCALING] = "Quadros e escala",
+    [UI_MENU_TAB_CHEATS] = "Mods/Trapaças",
+    [UI_MENU_RAIDERS_3D] = "Qualidade 3D",
+    [UI_MENU_RAIDERS_3D_GAME] = "Qualidade (67 %)",
+    [UI_MENU_RAIDERS_3D_FULL] = "AA nativo (100 %)",
     [UI_MENU_RAIDERS_3D_BALANCED] = "Equilibrada (59 %)",
     [UI_MENU_RAIDERS_3D_PERFORMANCE] = "Desempenho (50 %)",
     [UI_MENU_RAIDERS_3D_ULTRA] = "Ultra desempenho (33 %)",
@@ -4322,14 +4400,12 @@ static const char *const text_ja[UI_TEXT_COUNT] = {
                                   "1080（32:9）で描画し、ウィンドウや画面に合わせて拡大縮小します。大きいほどG"
                                   "PUを使います。画面表示は中央の16:9の範囲で比率を保ちます。オンの間は「解像度」"
                                   "の代わりになります。再起動後に反映されます。",
-    [UI_MENU_RAIDERS_3D] = "3D 解像度",
-    [UI_MENU_RAIDERS_3D_DESC] = "拡大する前に3Dを描画する大きさを、解像度の一辺に対する割合で決めます。画面表示は元の"
-                                "解像度のままです。「本体」はSwitch 2と同じ大きさです（1080pで1280 x "
-                                "720）。小さくするとGPUは軽くなりますが、ぼやけます。CPUが原因で遅いときには効"
-                                "果がありません。「フル」はくっきりしますが、GPUの負荷が大きく増えます。「フル」との"
-                                "切り替えには再起動が必要で、ほかはすぐに反映されます。",
-    [UI_MENU_RAIDERS_3D_GAME] = "本体（67 %）",
-    [UI_MENU_RAIDERS_3D_FULL] = "フル（100 %）",
+    [UI_MENU_RAIDERS_UPSCALER] = "3Dアップスケーラー",
+    [UI_MENU_TAB_SCALING] = "フレーム生成と拡大",
+    [UI_MENU_TAB_CHEATS] = "MOD/チート",
+    [UI_MENU_RAIDERS_3D] = "3D 品質",
+    [UI_MENU_RAIDERS_3D_GAME] = "品質（67 %）",
+    [UI_MENU_RAIDERS_3D_FULL] = "ネイティブAA（100 %）",
     [UI_MENU_RAIDERS_3D_BALANCED] = "バランス（59 %）",
     [UI_MENU_RAIDERS_3D_PERFORMANCE] = "パフォーマンス（50 %）",
     [UI_MENU_RAIDERS_3D_ULTRA] = "ウルトラパフォーマンス（33 %）",
@@ -4759,13 +4835,12 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_MENU_RAIDERS_WIDE_DESC] = "为21:9或32:9屏幕加宽画面和镜头视野：游戏以2560 x 1080至3840 x 1620（21:9）或3072 x "
                                   "864至3840 x 1080（32:9）渲染，再由窗口或屏幕缩放；尺寸越大越占用GPU。界面在中央16:"
                                   "9区域内保持比例。开启时取代“分辨率”。重启后生效。",
-    [UI_MENU_RAIDERS_3D] = "3D 分辨率",
-    [UI_MENU_RAIDERS_3D_DESC] = "放大之前3D画面的绘制大小，以分辨率每条边的百分比表示。界面保持完整分辨率。“主机”是"
-                                "Switch 2使用的大小（1080p时为1280 x "
-                                "720）。更小的尺寸减轻GPU负担，但画面更柔和；如果瓶颈是处理器则没有帮助。“完整”"
-                                "更清晰，但GPU负担大得多。切换到“完整”或从中切换出来需要重启，其他选项立即生效。",
-    [UI_MENU_RAIDERS_3D_GAME] = "主机（67 %）",
-    [UI_MENU_RAIDERS_3D_FULL] = "完整（100 %）",
+    [UI_MENU_RAIDERS_UPSCALER] = "3D 放大",
+    [UI_MENU_TAB_SCALING] = "帧生成与放大",
+    [UI_MENU_TAB_CHEATS] = "模组/作弊",
+    [UI_MENU_RAIDERS_3D] = "3D 质量",
+    [UI_MENU_RAIDERS_3D_GAME] = "质量（67 %）",
+    [UI_MENU_RAIDERS_3D_FULL] = "原生抗锯齿（100 %）",
     [UI_MENU_RAIDERS_3D_BALANCED] = "平衡（59 %）",
     [UI_MENU_RAIDERS_3D_PERFORMANCE] = "性能（50 %）",
     [UI_MENU_RAIDERS_3D_ULTRA] = "超级性能（33 %）",

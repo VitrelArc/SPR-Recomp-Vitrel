@@ -31,11 +31,15 @@ static int g_font_bad;
 #include "imstb_truetype.h"
 #pragma clang diagnostic pop
 #include "ui/binds_page.h"
+#include "ui/cheats_page.h"
 #include "ui/net_page.h"
 #include "ui/option_rows.h"
 
 extern "C" {
 #include "cfg.h"
+#include "cheat_ink.h"
+#include "cheat_play.h"
+#include "vendor_files.h"
 #include "input.h"
 #include "input_map.h"
 #include "perfmon.h"
@@ -1436,7 +1440,7 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
         ImGui::TextDisabled("%s", version);
     }
 
-    int step = g_modal || binds_modal()                                                                  ? 0
+    int step = g_modal || binds_modal() || (g_tab == TAB_CHEATS && cheats_modal())                       ? 0
              : ImGui::IsKeyPressed(ImGuiKey_GamepadR1, false) || ImGui::IsKeyPressed(ImGuiKey_E, false) ? 1
              : ImGui::IsKeyPressed(ImGuiKey_GamepadL1, false) || ImGui::IsKeyPressed(ImGuiKey_Q, false) ? -1
                                                                                                          : 0;
@@ -1459,7 +1463,8 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
                                                           2 * scale);
             }
             if (g_focus_page == k) {
-                opt_focus_first();
+                if (k == TAB_CHEATS) cheats_focus_first();
+                else opt_focus_first();
                 g_focus_page = -1;
             }
             ImGui::Spacing();
@@ -1474,6 +1479,7 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
             case TAB_SOUND: tab_sound(scale); break;
             case TAB_CONTROLS: tab_controls(scale); break;
             case TAB_MENU: tab_menu(scale); break;
+            case TAB_CHEATS: cheats_tab(scale, bottom); break;
             case TAB_ADVANCED: tab_advanced(scale); break;
             case TAB_NETWORK: g_modal = net_tab(scale, pad_prev != 0); break;
             }
@@ -1496,7 +1502,7 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
     if (ImGui::Button(cont, ImVec2(bw, 0))) set_open(0);
     ImGui::SameLine();
     if (ImGui::Button(quit, ImVec2(bw, 0))) gfx_window_request_close();
-    bool was_modal = g_modal || binds_modal();
+    bool was_modal = g_modal || binds_modal() || (g_tab == TAB_CHEATS && cheats_modal());
     if (g_tab != TAB_ADVANCED && g_tab != TAB_NETWORK) g_modal = false;
     if (!was_modal && (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false)))
         set_open(0);
@@ -1758,7 +1764,10 @@ extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const cha
     if (!g_test.parsed) test_parse();
     if (g_test.next_set < g_test.n_sets && frame >= g_test.sets[g_test.next_set].frame) test_apply_sets(frame);
     if (g_perf_save.exchange(0)) cfg_save();
-    perf_tick(plat_now_ns(), t);
+    cheat_ink_poll_cfg();
+    cheat_play_poll_cfg();
+    perf_tick(t);
+    if (raiders()) sizes_note(t);
     // The PC and PlayStation prompts follow the bindings: looked at once at the first frame and after each settings change.
     static unsigned binds_ver = ~0u;
     if (cfg_version() != binds_ver) {

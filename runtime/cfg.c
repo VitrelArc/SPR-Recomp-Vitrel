@@ -66,7 +66,10 @@ static const struct { const char *key, *section; } sections[] = {
     {"COLOR_GAMMA", "display"}, {"HDR", "display"}, {"HDR_PEAK_NITS", "display"}, {"HDR_GAME_NITS", "display"},
     {"HDR_UI_NITS", "display"}, {"HDR_NATIVE", "display"},
     {"DEVICE_PROFILE", "display"}, {"ASSUME_FOCUS", "display"},
-    {"MENU_THEME", "menu"}, {"UPDATE_CHECK", "menu"}, {"MENU_LANG", "language"}, {"LANG", "language"}, {"OPERATION_MODE", "language"},
+    {"MENU_THEME", "menu"}, {"MENU_LANG", "language"}, {"LANG", "language"}, {"OPERATION_MODE", "language"},
+    {"INK_OVERRIDE", "cheats"}, {"INK_COLOR", "cheats"}, {"INK_ACCENTS_MATCH", "cheats"}, {"INK_FLOOR_MATCH", "cheats"},
+    {"CHEAT_GOD", "cheats"}, {"CHEAT_INF_INK", "cheats"}, {"CHEAT_NO_CD", "cheats"},
+    {"CHEAT_FULL_SPECIAL", "cheats"}, {"CHEAT_INF_STYLE", "cheats"}, {"CHEAT_ENEMY_DMG", "cheats"}, {"CHEAT_ENEMY_DMG_MULT", "cheats"},
     {"VOLUME", "audio"}, {"AUDIO_CHANNELS", "audio"},
     {"MOTION", "input"}, {"MOTION_TILT", "input"}, {"GYRO_BIAS", "input"}, {"RUMBLE_STRENGTH", "input"}, {"RUMBLE_CURVE", "input"}, {"RUMBLE_TRIGGERS", "input"}, {"ADAPTIVE_TRIGGERS", "input"}, {"AMIIBO", "input"}, {"SWITCH2", "input"},
     {"PAD_LAYOUT", "input"}, {"STICK_DEADZONE", "input"}, {"CAMERA_SENS_X", "input"}, {"CAMERA_SENS_Y", "input"}, {"MOUSE_CAMERA", "input"}, {"MOUSE_SENS", "input"}, {"MOUSE_INVERT_Y", "input"}, {"INPUT_RECORD", "input"},
@@ -146,7 +149,13 @@ static const CfgMeta metas[] = {
     {"MOTION", "1", "0|1", LIVE}, {"MOTION_TILT", "0", "0..90", LIVE}, {"RUMBLE_STRENGTH", "130", "0..300", LIVE}, {"RUMBLE_CURVE", "0.6", "0.2..1.5", LIVE},
     {"RUMBLE_TRIGGERS", "0", "0|1", LIVE}, {"ADAPTIVE_TRIGGERS", "light", "off|light|strong", LIVE}, {"PAD_LAYOUT", "auto", "auto|nintendo|xbox|xbox_prompts|pc_prompts|ps_prompts", LIVE},
     {"STICK_DEADZONE", "8", "0..50", LIVE}, {"CAMERA_SENS_X", "100", "10..300", LIVE}, {"CAMERA_SENS_Y", "100", "10..300", LIVE}, {"MOUSE_CAMERA", "0", "0|1", LIVE}, {"MOUSE_SENS", "1", "0..10", LIVE}, {"MOUSE_INVERT_Y", "0", "0|1", LIVE},
-    {"MENU_LANG", "", "en|fr|de|es|it|pt-BR|ru|ja|ko|zh-Hans", LIVE}, {"MENU_THEME", "dk", "dk|classic", LIVE}, {"UPDATE_CHECK", "1", "0|1", LIVE},   // updater.c
+    {"MENU_LANG", "", "en|fr|de|es|it|pt-BR|ru|ja|ko|zh-Hans", LIVE}, {"MENU_THEME", "dk", "dk|classic", LIVE},
+    // Cheats
+    {"INK_OVERRIDE", "0", "0|1", LIVE}, {"INK_COLOR", "E62E8A", NULL, LIVE},
+    {"INK_ACCENTS_MATCH", "0", "0|1", LIVE}, {"INK_FLOOR_MATCH", "0", "0|1", LIVE},
+    {"CHEAT_GOD", "0", "0|1", LIVE}, {"CHEAT_INF_INK", "0", "0|1", LIVE}, {"CHEAT_NO_CD", "0", "0|1", LIVE},
+    {"CHEAT_FULL_SPECIAL", "0", "0|1", LIVE}, {"CHEAT_INF_STYLE", "0", "0|1", LIVE},
+    {"CHEAT_ENEMY_DMG", "0", "0|1", LIVE}, {"CHEAT_ENEMY_DMG_MULT", "2.0", "1.5..10.0", LIVE},
     // Network
     {"NET_TRANSPORT", "lan", "lan|steam|eos|direct", LIVE},
     {"STEAM_LOBBY", "ask", "ask|auto|friends|invite|join", LIVE},
