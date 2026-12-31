@@ -28,12 +28,34 @@ FakeLobby room(uint64_t owner, std::array<uint64_t, 4> who, const char *mode = "
     return l;
 }
 
-struct Seen { int states = 0, errors = 0, gone = 0; std::array<uint32_t, 3> search{}; };
+struct Seen { int states = 0, errors = 0, error = 0, gone = 0; std::array<uint32_t, 3> search{}; };
 
 struct Run {
     PipeQueues q;
     SteamBridge b{q, CSteamID(ME)};
     Seen seen;
+
+    explicit Run(bool host) {
+        CHECK(host);
+        FrameMsg m;
+        m.type = SPRB_CREATE_LOBBY;
+        m.body.assign(8, 0);
+        sprb_w32(m.body.data(), SPRB_LOBBY_FRIENDS);
+        sprb_w32(m.body.data() + 4, SPRB_SLOTS);
+        CHECK(b.handle_command(m));
+        LobbyCreated_t e{k_EResultOK, ROOM_A};
+        CCallResult<SteamBridge, LobbyCreated_t>::last()->fire(&e);
+        read();
+    }
+
+    void remove(uint64_t id) {
+        FrameMsg m;
+        m.type = SPRB_REMOVE_PEER;
+        m.body.assign(8, 0);
+        sprb_w64(m.body.data(), id);
+        CHECK(b.handle_command(m));
+        read();
+    }
 
     Run() {
         FrameMsg m;
@@ -47,7 +69,7 @@ struct Run {
             const uint16_t type = sprb_r16(f.data() + 6);
             CHECK(sprb_body_ok(type, static_cast<uint32_t>(f.size() - SPRB_HEADER)));
             if (type == SPRB_LOBBY_STATE) ++seen.states;
-            else if (type == SPRB_ERROR) ++seen.errors;
+            else if (type == SPRB_ERROR) ++seen.errors, seen.error = static_cast<int>(sprb_r32(f.data() + SPRB_HEADER));
             else if (type == SPRB_LOBBY_GONE) ++seen.gone;
             else if (type == SPRB_SEARCH)
                 for (int i = 0; i < 3; ++i) seen.search[i] = sprb_r32(f.data() + SPRB_HEADER + 4 * i);
@@ -158,6 +180,43 @@ int main() {
         r.b.on_join_request(&invitation);
         r.go(200);
         CHECK(fake.joins.back() == ROOM_B && fake.leaves.size() == 1 && r.seen.states && !r.seen.errors);
+    }
+    {   // The host removes a friend, who stays out while the room is open, whatever its helper does.
+        world();
+        fake.lobbies[ROOM_A].owner = ME;
+        fake.lobbies[ROOM_A].members = {ME, ANNA, BEN};
+        Run r(true);
+        auto who = [] { SlotMap m; CHECK(decode_slots(fake.lobbies[ROOM_A].data["spr_slots"].c_str(), m)); return m.slots; };
+        CHECK(r.seen.states == 1 && (who() == std::array<uint64_t, 4>{ME, ANNA, BEN, 0}));
+        r.remove(ME), r.remove(STRANGER), r.remove(0);
+        CHECK(r.seen.states == 1 && fake.lobbies[ROOM_A].data["spr_out"].empty());
+        r.remove(ANNA);
+        CHECK(r.seen.states == 2 && (who() == std::array<uint64_t, 4>{ME, 0, BEN, 0}));
+        CHECK(fake.lobbies[ROOM_A].data["spr_out"] == "0000000000000002|");
+        LobbyChatUpdate_t again{ROOM_A};
+        r.b.on_lobby_chat(&again);
+        CHECK((who() == std::array<uint64_t, 4>{ME, 0, BEN, 0}) && !r.seen.errors && !r.seen.gone);
+        r.remove(BEN);
+        CHECK(fake.lobbies[ROOM_A].data["spr_out"] == "0000000000000002|0000000000000003|");
+        CHECK((who() == std::array<uint64_t, 4>{ME, 0, 0, 0}));
+    }
+    {   // Removed by the host: told so once, out of the room, and the next search goes past it.
+        world();
+        fake.playing = {{ANNA, ROOM_A}};
+        fake.lobbies[ROOM_A] = room(ANNA, {ANNA, 0, 0, 0});
+        Run r;
+        r.go(200);
+        CHECK(r.seen.states && !r.seen.errors);
+        fake.lobbies[ROOM_A].data["spr_out"] = "0000000000000001|";
+        fake.lobbies[ROOM_A].data["spr_slots"] = slots(9, {ANNA, 0, 0, 0});
+        LobbyDataUpdate_t change{ROOM_A};
+        r.b.on_lobby_data(&change);
+        r.read();
+        CHECK(r.seen.errors == 1 && r.seen.error == SPRB_ERR_REMOVED && !r.seen.gone && fake.leaves.back() == ROOM_A);
+        fake.joins.clear();
+        Run next;
+        next.go(700);
+        CHECK(fake.joins.empty() && !next.seen.states && next.seen.search[2] == 1);
     }
     std::puts("Steam search checks passed");
     return 0;

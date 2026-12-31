@@ -22,6 +22,7 @@ static const char *steam_error(uint32_t code) {
     case SPRB_ERR_NOT_ALLOWED: return "the Steam lobby is only for friends or invited players";
     case SPRB_ERR_NO_INVITATION: return "no Steam invitation was accepted";
     case SPRB_ERR_NO_RELAY: return "Steam's relay network is not reachable";
+    case SPRB_ERR_REMOVED: return "the host removed you from the room";
     case SPRB_ERR_INVITE_UI: return "the Steam invitation window could not be opened";
     default: return NULL;
     }
@@ -79,6 +80,9 @@ static BridgeClient steam_client = {
     .error = steam_error,
     .find = steam_find,
 };
+
+int steam_bridge_players(int *hosted, uint64_t others[4]) { return bridge_players(&steam_client, hosted, others); }
+int steam_bridge_remove(uint64_t player) { return bridge_remove(&steam_client, player); }
 
 static int steam_find(LanNet *out, uint32_t want, char *why, size_t n) {
     (void)want;

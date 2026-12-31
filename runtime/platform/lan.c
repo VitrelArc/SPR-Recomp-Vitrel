@@ -72,9 +72,8 @@ static void consider(LanNet *best, unsigned *best_rank, const LanNet *n, unsigne
 }
 
 static int found(unsigned rank, uint32_t want, char *why, size_t n) {
-    char a[16];
     if (rank != ~0u) return 1;
-    if (want) snprintf(why, n, "no adapter has the address %s", lan_text(want, a));
+    if (want) snprintf(why, n, "no adapter has the address set with lan_addr");   // the address itself stays out of the log
     else snprintf(why, n, "no adapter is connected to a home network");
     return 0;
 }

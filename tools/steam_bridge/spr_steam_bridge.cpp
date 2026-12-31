@@ -297,6 +297,7 @@ bool configure_relay_only() {
     return true;
 }
 
+constexpr size_t kMaxRemoved = 32;               // the oldest is forgotten then
 constexpr std::chrono::seconds kProbeTime{4};    // a room found by the search has to let this player in within this time
 constexpr std::chrono::seconds kRetryLobby{5};   // a room that did not is tried again after this one
 
@@ -382,6 +383,10 @@ public:
             set_allowed(peers, cnt);
             return true;
         }
+        case SPRB_REMOVE_PEER:
+            if (m.body.size() != 8) return false;
+            remove_player(sprb_r64(m.body.data()));
+            return true;
         case SPRB_SEND_UNRELIABLE: {
             if (m.body.size() <= 8) return false;
             uint64_t to = sprb_r64(m.body.data());
@@ -441,8 +446,35 @@ private:
         const CSteamID owner(static_cast<uint64>(m.slots[0]));
         const bool place = m.contains(self_.ConvertToUint64()) ||
                            std::find(m.slots.begin(), m.slots.end(), uint64_t{0}) != m.slots.end();
-        open = place && owner.IsValid() && owner != self_ && is_owner_friend(owner);
+        open = place && owner.IsValid() && owner != self_ && is_owner_friend(owner) && !was_removed(lobby);
         return true;
+    }
+
+    // Steam cannot throw anyone out of a lobby. So the host keeps a list of the players it removed: they get no place in
+    // the room, without which nobody exchanges a byte with them, and the list is in the lobby's data ("spr_out") for their
+    // helper to leave and to look elsewhere. It ends with the room.
+    void remove_player(uint64_t id) {
+        if (!ready_ || self_ != owner_ || id == self_.ConvertToUint64() || !map_.contains(id)) return;
+        if (std::find(removed_.begin(), removed_.end(), id) == removed_.end()) {
+            if (removed_.size() >= kMaxRemoved) removed_.erase(removed_.begin());
+            removed_.push_back(id);
+        }
+        std::string text;
+        for (uint64_t r : removed_) {
+            char hex[20];
+            std::snprintf(hex, sizeof hex, "%016llx|", static_cast<unsigned long long>(r));
+            text += hex;
+        }
+        SteamMatchmaking()->SetLobbyData(lobby_, "spr_out", text.c_str());
+        close_peer(id);
+        reconcile_owner();
+    }
+
+    bool was_removed(CSteamID lobby) const {
+        const char *text = SteamMatchmaking()->GetLobbyData(lobby, "spr_out");
+        char hex[20];
+        std::snprintf(hex, sizeof hex, "%016llx|", static_cast<unsigned long long>(self_.ConvertToUint64()));
+        return text && std::strstr(text, hex);
     }
 
     void scan_friend_lobbies() {
@@ -607,6 +639,7 @@ private:
         for (uint64_t id : allowed_) close_peer(id);
         allowed_.fill(0);
         buckets_.fill(PeerBucket{});
+        removed_.clear();
         if (lobby_.IsValid()) SteamMatchmaking()->LeaveLobby(lobby_);
         lobby_ = CSteamID{};
         owner_ = CSteamID{};
@@ -626,6 +659,7 @@ private:
             if (!m.IsValid() || !m.BIndividualAccount()) continue;
             // Admit only direct Steam friends of the lobby owner (even if another member invited someone).
             if (!is_owner_friend(m)) continue;
+            if (std::find(removed_.begin(), removed_.end(), m.ConvertToUint64()) != removed_.end()) continue;
             present.push_back(m.ConvertToUint64());
         }
 
@@ -671,6 +705,12 @@ private:
         }
         if (!owner_.IsValid() && !is_owner_friend(cur_owner)) {
             emit_error(SPRB_ERR_NOT_ALLOWED);
+            leave();
+            return;
+        }
+        if (was_removed(lobby_)) {
+            if (probed_join_ && !ready_) return give_up_probe();
+            emit_error(SPRB_ERR_REMOVED);
             leave();
             return;
         }
@@ -776,6 +816,7 @@ private:
     SlotMap map_{};
     std::array<uint64_t, SPRB_SLOTS> allowed_{};
     std::array<PeerBucket, SPRB_SLOTS> buckets_{};
+    std::vector<uint64_t> removed_;        // by the host, while the room is open
     CSteamID target_{};                    // the lobby being joined
     std::map<uint64_t, std::chrono::steady_clock::time_point> failed_lobbies_;   // the search leaves these alone for a while
     std::array<uint32_t, 3> said_{};       // the last SPRB_SEARCH

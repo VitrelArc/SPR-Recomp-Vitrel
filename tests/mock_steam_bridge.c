@@ -58,7 +58,8 @@ enum {
     MOCK_ACCEPT = 2,
     MOCK_REJECT = 3,
     MOCK_DATA = 4,
-    MOCK_LEAVE = 5
+    MOCK_LEAVE = 5,
+    MOCK_REMOVED = 6
 };
 
 typedef struct {
@@ -460,6 +461,10 @@ static int handle_udp(MockBridge *m) {
             if (!emit_recv(m->peer, data, (uint32_t)n)) return 0;
             continue;
         }
+        if (kind == MOCK_REMOVED && !m->host && m->active) {
+            emit_err(SPRB_ERR_REMOVED);
+            return 0;
+        }
         if (kind == MOCK_LEAVE && !n && m->joined) {
             m->joined = 0;
             m->allowed = 0;
@@ -535,6 +540,14 @@ static int handle_cmd(MockBridge *m, const InCmd *c) {
         mock_send_wire(m, MOCK_DATA, payload, plen);
         return 1;
     }
+    case SPRB_REMOVE_PEER:
+        if (!m->host || !m->joined || sprb_r64(c->body) != m->peer) return -1;
+        mock_send_wire(m, MOCK_REMOVED, NULL, 0);
+        m->joined = m->allowed = 0;
+        m->slots[3] = 0;
+        m->epoch++;
+        m->last_state_ms = mock_now_ms();
+        return emit_state(m->epoch, m->mode, MOCK_HOST, m->slots) ? 1 : -1;
     case SPRB_LEAVE_LOBBY:
         mock_send_wire(m, MOCK_LEAVE, NULL, 0);
         m->active = m->joined = m->allowed = 0;

@@ -54,4 +54,4 @@ body:
     id: log
     attributes:
       label: Log
-      description: Attach logs\spr.log (logs\dkb.log up to version 0.4.0) from the folder of spr-recomp.exe, if the game started.
+      description: In the game press F1, open the Advanced tab and choose "Make logs to share". It takes IP addresses and your user name out. Attach spr.log from the folder that opens, or spr.1.log when you have started the game again since. If the game does not start, run "spr-recomp.exe --clean-logs". Up to version 0.6.0, attach logs\spr.log from the folder of spr-recomp.exe, if the game started.

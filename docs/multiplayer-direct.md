@@ -73,6 +73,8 @@ This allows traffic only for `spr-direct-bridge.exe` on that single UDP port.
 5. Read the privacy warning and choose **Continue**.
 6. If **Room** in **F1 > Network** is set to **Ask each time** (the default), choose **Host a room**.
 
+![The question at the radio: Host a room, Join with an invitation or Cancel](images/multiplayer/direct-question.png)
+
 ### 6. Send invitations (`Internet` or `My home`)
 
 When you open a room with a public internet address set, the first Internet invitation is copied to your clipboard automatically. Send it to your friend in a private chat.
@@ -96,6 +98,8 @@ When a friend uses your invitation to knock:
    - Join requests always appear in **F1 > Network** as well.
 2. Compare the six digits with your friend (for example over voice or private chat).
 3. If the six digits match, choose **Let in**. Otherwise choose **Refuse**.
+
+![A player wants to join, with a six-digit code and the buttons Let in, Decide later and Refuse](images/multiplayer/direct-request.png)
 
 You have **one minute** to answer each request. Pressing **B**, pressing **F1**, or choosing **Decide later** leaves the request waiting in **F1 > Network**.
 
@@ -129,6 +133,9 @@ You do **not** need to change your router, forward any port, or enter your own I
 2. Copy the invitation your host sent you. (You can also paste it ahead of time with **Paste invitation** in **F1 > Network**, which then shows **Ready**. Invitations are never saved to disk.)
 3. Walk to the radio in camp, choose **Online Play**, choose **Continue** on the warning, and choose **Join with an invitation**.
 4. The game picks up your copied invitation automatically. Choose **Join**.
+
+   ![The invitation you copied is ready, with the button Join](images/multiplayer/direct-join.png)
+
 5. Read out or send your six-digit code to the host and wait to be let in.
 6. Once connected to the room list, one player creates a match with **Y** and the others join it (**X** refreshes the list). Hold **ZR** in the room list to leave.
 

@@ -106,7 +106,13 @@ Open an issue on the [SPR Recomp tracker](https://github.com/Elie-0066/SPR-Recom
 - the commit you built (`git rev-parse --short HEAD`);
 - GPU, driver version and Windows version;
 - how far the game got and what you did just before it stopped;
-- the log, `logs\spr.log` in the build folder, next to `spr-recomp.exe`. After a crash, copy it before you start the game
-  again: the next run renames it to `spr.1.log`.
+- the log. In the game, press **F1**, open **Advanced** and choose **Make logs to share**: it writes copies to `logs\share` next to
+  `spr-recomp.exe` and opens that folder. `spr.log` is the present session, `spr.1.log` the one before, so after a crash
+  and a new start you need `spr.1.log`. When the game does not start, `spr-recomp.exe --clean-logs` does the same.
+
+**What is in a log.** The game never writes the internet address of you or your friends, room codes or invitations to it.
+The files in `logs\` do name the folders the game uses, which often hold your Windows user name. The copies in `logs\share`
+are without that, and without anything that looks like an IP or hardware address, a Steam ID or an invitation. Nothing is
+sent anywhere: you attach the file yourself.
 
 Never attach game files, keys, builds, dumps or the shader cache, and never paste key values into a log or an issue.

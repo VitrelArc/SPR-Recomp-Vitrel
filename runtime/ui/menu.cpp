@@ -50,6 +50,7 @@ extern "C" {
 #include "ui_text.h"
 // host.h and vk.h pull in cpu.h, which is C only: the functions the menu needs from them, as declared there.
 void rt_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+int rt_log_share(char *dir, size_t n);   // main.c
 uint64_t kern_now_ns(void);
 void vk_queue_lock(void);
 void vk_queue_unlock(void);
@@ -1184,7 +1185,7 @@ static void vendor_confirm(float scale) {
 #endif
 
 static void tab_advanced(float scale) {
-    static ActionNote copy_note, log_note;
+    static ActionNote copy_note, log_note, share_note;
     opt_begin("##advanced", scale);
     opt_text(UI_MENU_ADV_WARNING, true);
 
@@ -1269,6 +1270,10 @@ static void tab_advanced(float scale) {
         char dir[512];
         bool ok = sysinfo_log_folder(dir, sizeof dir) && plat_open_folder(dir);
         if (!ok) action_done(log_note, false);   // success shows as the opened folder
+    }
+    if (opt_button("##share_log", UI_MENU_SHARE_LOG, UI_MENU_SHARE_LOG_DESC, action_value(share_note, UI_MENU_SHARE_LOG))) {
+        char dir[2048];
+        if (!rt_log_share(dir, sizeof dir) || !plat_open_folder(dir)) action_done(share_note, false);
     }
     if (opt_button("##copy_info", UI_MENU_COPY_INFO, UI_MENU_COPY_INFO_DESC,
                    action_value(copy_note, UI_MENU_COPY_INFO_DONE))) {

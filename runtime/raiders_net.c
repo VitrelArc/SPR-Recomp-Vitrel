@@ -89,8 +89,12 @@ static void on_raid_wait(Cpu *c) {
     c->x[9] = steps;
 }
 
+// Holding ZR in the room list goes back to the console's online mode, which starts with the account that is never here.
+#define ACCOUNT_INVALID 0x4e030c8
+
 // The reasons seen or likely in LAN Play, by their address in main; the word there is the game's number for it.
 static const struct { uint32_t at; const char *name; } reasons[] = {
+    {ACCOUNT_INVALID, "AccountInvalid"},
     {0x4e032e0, "SessionAlone"}, {0x4e03350, "CampAlone"}, {0x4e03354, "CampSyncTimeout"}, {0x4e03358, "CampInvalidStatus"},
     {0x4e0335c, "CampMemberNumMismatch"}, {0x4e03360, "CampInvalidDungeon"}, {0x4e03364, "CampInvalidDungeonHelpee"},
     {0x4e03368, "HuntStartTimeout"}, {0x4e0336c, "GameFrameSkip"}, {0x4e03370, "SelfKick"},
@@ -107,6 +111,7 @@ static void on_session_end(Cpu *c) {
         rt_log("raiders net: the game ends the session, reason %s (main+%#llx)", name, (unsigned long long)at);
         __atomic_store_n(&last, at, __ATOMIC_RELAXED);
         __atomic_store_n(&last_ns, now, __ATOMIC_RELAXED);
+        if (at == ACCOUNT_INVALID) lan_play_left();
     }
     c->x[10] = *(const uint32_t *)(uintptr_t)c->x[1];
 }

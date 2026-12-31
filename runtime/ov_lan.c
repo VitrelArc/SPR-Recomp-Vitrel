@@ -65,6 +65,8 @@ static struct {
     LanNet net;
     Sock sock[SOCKETS];
     uint64_t left_ns, error_ns; // when a player said that they leave, and when the game last showed a communication error
+    uint64_t down_ns;           // when the network was closed last
+    int down_room;              // LAN_ROOM_* of it
 } L;
 static _Thread_local int t_errno;
 
@@ -365,12 +367,24 @@ static void network_down(void) {   // under the lock
     L.epoch++;
     if (L.joining && L.pending && L.pending->leave) L.pending->leave();
     if (!L.up) return;
+    L.down_ns = plat_now_ns(), L.down_room = L.net.room;
     L.left_ns = 0;   // the game can still report the error between closing its sockets and leaving the network
     __atomic_store_n(&L.up, 0, __ATOMIC_RELEASE);
     for (int i = 0; i < SOCKETS; i++)
         if (L.sock[i].used && !L.sock[i].closing) sock_shut(&L.sock[i]);
     if (L.t && L.t->leave) L.t->leave();
     rt_log("lan: LAN Play ended, the network is closed");
+}
+
+int lan_play_on(void) { return __atomic_load_n(&L.up, __ATOMIC_ACQUIRE); }
+
+void lan_play_left(void) {
+    uint64_t now = plat_now_ns();
+    plat_mutex_lock(&L.lock);
+    int tell = !L.up && recent(L.down_ns, now, LEFT_NS) && !recent(L.error_ns, now, LEFT_NS), room = L.down_room;
+    L.down_ns = 0;   // told once
+    plat_mutex_unlock(&L.lock);
+    if (tell) menu_toast_for(menu_text(room == LAN_ROOM_OPENED ? UI_MENU_NET_CLOSED_ROOM : UI_MENU_NET_CLOSED), 15000);
 }
 
 static void ov_nifm_local_mode(Cpu *c) {
@@ -414,7 +428,10 @@ static void ov_nifm_submit(Cpu *c) {
         } else if (ok && t->leave) t->leave();
         plat_mutex_unlock(&L.lock);
         if (on) {
-            rt_log("lan: LAN Play uses %s, address %s%s", net.name, lan_text(net.addr, a),
+            // Over a helper the address is a made up one (lan_router.h). The PC's own is private: only its beginning.
+            if (net.room == LAN_ROOM_NONE) snprintf(a, sizeof a, "%u.%u.x.x", net.addr >> 24, net.addr >> 16 & 255);
+            else lan_text(net.addr, a);
+            rt_log("lan: LAN Play uses %s, address %s%s", net.name, a,
                    net.room == LAN_ROOM_OPENED ? ", in a room opened here" : net.room == LAN_ROOM_JOINED ? ", in a friend's room" : "");
             // The game says LAN Play either way, and two players who both opened a room never meet. The host over Epic
             // gets the room code instead, the one of a direct connection an invitation (ui/net_page.cpp net_code_tick).

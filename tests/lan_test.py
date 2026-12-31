@@ -68,9 +68,12 @@ def bridge_pair(exe, helper, policy='friends', access='friend', fault='none', de
     if fault.startswith('search_'):
         subprocess.run([str(exe), str(helper), 'search'], env=join_env, check=True, timeout=15)
         return
-    normal = fault == 'none' and not denied
-    host_mode = 'pair' if normal else 'hold'
-    join_mode = 'denied' if denied else 'shutdown' if fault == 'hang' else 'fault' if fault != 'none' else 'pair'
+    remove = fault == 'remove'   # the host removes the friend
+    if remove:
+        join_env['SPR_TEST_FAULT'] = 'none'
+    normal = (fault == 'none' and not denied) or remove
+    host_mode = 'remove' if remove else 'pair' if normal else 'hold'
+    join_mode = 'remove' if remove else 'denied' if denied else 'shutdown' if fault == 'hang' else 'fault' if fault != 'none' else 'pair'
 
     host = subprocess.Popen([str(exe), str(helper), host_mode], env=host_env)
     try:
@@ -349,7 +352,9 @@ def menu_page(cc, opt, out, helper, plat_objs, plat_libs):
         'platform/lan_steam_bridge', 'net_install', 'sha256', 'cfg', 'ui_text')]
     page = ['-DNET_PAGE_TEST', '-Ddirect_bridge_view=test_view', '-Ddirect_bridge_let_in=test_let_in', '-Dplat_now_ns=test_now_ns',
             '-Dsteam_bridge_asking=test_steam_asking', '-Dsteam_bridge_answer=test_steam_answer',
-            '-Deos_bridge_asking=test_eos_asking', '-Deos_bridge_answer=test_eos_answer', '-Deos_bridge_active_code=test_code']
+            '-Deos_bridge_asking=test_eos_asking', '-Deos_bridge_answer=test_eos_answer', '-Deos_bridge_active_code=test_code',
+            '-Dsteam_bridge_players=test_steam_players', '-Dsteam_bridge_remove=test_steam_remove',
+            '-Dbridge_was_removed=test_was_removed']
     sources += [(RT / 'ui/net_page.cpp', renamed + page), (RT / 'ui/option_rows.cpp', renamed)]
     sources += [(ROOT / 'tests/net_page_test.cpp', ['-Wextra', '-Werror'])]
 
@@ -379,13 +384,13 @@ def menu_page(cc, opt, out, helper, plat_objs, plat_libs):
 
 
 # What the game wrote to the helpers for Steam and Epic before bridge_client.c learned the frames of the direct connection,
-# in the scenes of bridge_record_test.c. A change here changes what the released helpers get.
+# in the scenes of bridge_record_test.c, with today's SPRB_VERSION. A change here changes what the released helpers get.
 RECORDED = {
-    ('steam', 'invite'): '9f1d1917a500ffa1d90983e9b8cc228f849592e4e9095747016c230530f71f7a',
-    ('steam', 'friends'): '5b65b10db2bd539e3c71ec57ffbbca590943c6e02bbddf4cd2df4fd80a7d2cda',
-    ('steam', 'join'): '7daa623cda51b3b0b402bcac4d9e2c2eae1818dd339faaa3fe4b2335ab57bf11',
-    ('eos', 'host'): '8192f49d34b5eaf05fc221529ac010892230e0c83cfe7833274750566a3c292c',
-    ('eos', 'join'): 'b64600f457630e7c69cc7a2d9ca1a4dde24f72b0f32c18e79fa0e0cbf9e8082f',
+    ('steam', 'invite'): 'a834185ed0929ab05099d3944febdc35a6b8a60f70665921d7ae0750747b67be',
+    ('steam', 'friends'): '845293928253793535be466ae2c4a8a2d4e9440bdb03d745817e828b28f58764',
+    ('steam', 'join'): '0a9de7237a986c2fd22efb87cbd8edf6635dbee05323ed805deed5b9c6e089e4',
+    ('eos', 'host'): '1bfbde10fe85ee0bb77d0da66c9f8e29c7c945eb88a9831bc304827b6f6db738',
+    ('eos', 'join'): 'bc6e9d63e4fb13f39a8f740c6fc87906654dfd494d7ccffb52aaa95183eb85f0',
 }
 
 
@@ -506,6 +511,13 @@ def main():
         ], check=True)
         subprocess.run([str(exe)], check=True, timeout=15)
 
+        exe = out / ('log_clean_test' + suffix)   # what goes out of a log before it is shared
+        subprocess.run([
+            args.cc, '-std=gnu11', opt, '-Wall', '-Wextra', '-Werror', '-I', str(RT),
+            str(ROOT / 'tests/log_clean_test.c'), str(RT / 'log_clean.c'), '-o', str(exe),
+        ], check=True)
+        subprocess.run([str(exe)], check=True, timeout=15)
+
         for test in ('ov_lan_test', 'lan_test', 'steam_mock_test'):
             exe = out / (test + suffix)
             cmd = [
@@ -557,6 +569,7 @@ def main():
             bridge_pair(bridge, helper, 'friends', 'friend')
             bridge_pair(bridge, helper, 'auto', 'friend')
             bridge_pair(bridge, helper, 'ask', 'friend')
+            bridge_pair(bridge, helper, fault='remove')
             for fault in ('search_none', 'search_playing', 'search_room'):
                 bridge_pair(bridge, helper, fault=fault)
             pause = out / 'block.txt'   # mock_block.h: the friend's first second has no line

@@ -941,6 +941,17 @@ public:
             set_allowed(ep, peers, cnt);
             return true;
         }
+        case SPRB_REMOVE_PEER: {
+            if (m.body.size() != 8) return false;
+            const uint64_t id = sprb_r64(m.body.data());
+            auto it = roster_.find(id);
+            if (!ready_ || !is_host_ || id == self_id_ || it == roster_.end()) return true;   // gone by now
+            if (removed_puids_.size() < 256) removed_puids_.insert(it->second.puid_str);
+            close_peer_p2p(it->second.puid, id);
+            allowed_.erase(std::remove(allowed_.begin(), allowed_.end(), id), allowed_.end());
+            reconcile_owner();
+            return true;
+        }
         case SPRB_SEND_UNRELIABLE: {
             if (m.body.size() <= 8 || m.body.size() > SPRB_BODY_MAX) return false;
             uint64_t to = sprb_r64(m.body.data());
@@ -1049,6 +1060,15 @@ private:
         if (!EOS_EResult_IsOperationComplete(info->ResultCode)) return;
         auto *self = static_cast<EosBridge *>(info->ClientData);
         if (self->closing_lobby_ > 0) --self->closing_lobby_;
+    }
+
+    void kick_member(EOS_ProductUserId puid) {
+        EOS_Lobby_KickMemberOptions kopt{};
+        kopt.ApiVersion = EOS_LOBBY_KICKMEMBER_API_LATEST;
+        kopt.LobbyId = lobby_id_.c_str();
+        kopt.LocalUserId = self_puid_;
+        kopt.TargetUserId = puid;
+        EOS_Lobby_KickMember(lobby_, &kopt, this, &EosBridge::on_member_kicked);
     }
 
     static void EOS_CALL on_member_kicked(const EOS_Lobby_KickMemberCallbackInfo *info) {
@@ -1623,7 +1643,9 @@ private:
         std::map<std::string, std::chrono::steady_clock::time_point> next_unproven;
 
         for (const auto &m : members) {
-            if (member_has_valid_proof(d, m)) {
+            if (removed_puids_.count(m.puid_str)) {   // by the host; EOS does not let it back in (begin_create_lobby)
+                kick_member(m.puid);
+            } else if (member_has_valid_proof(d, m)) {
                 admitted.push_back(m.id);
             } else if (m.id != self_id_) {
                 auto it = unproven_since_.find(m.puid_str);
@@ -1632,12 +1654,7 @@ private:
                 if (repeat_offender || now - since >= kProofTime) {
                     // Evict unproven occupants holding seats past kProofTime, and kick repeat offenders immediately.
                     if (kicked_puids_.size() < 256) kicked_puids_.insert(m.puid_str);
-                    EOS_Lobby_KickMemberOptions kopt{};
-                    kopt.ApiVersion = EOS_LOBBY_KICKMEMBER_API_LATEST;
-                    kopt.LobbyId = lobby_id_.c_str();
-                    kopt.LocalUserId = self_puid_;
-                    kopt.TargetUserId = m.puid;
-                    EOS_Lobby_KickMember(lobby_, &kopt, this, &EosBridge::on_member_kicked);
+                    kick_member(m.puid);
                 } else {
                     next_unproven[m.puid_str] = since;
                 }
@@ -1701,6 +1718,9 @@ private:
         EOS_Lobby_Attribute_Release(attr);
         EOS_LobbyDetails_Release(d);
 
+        // Still in the lobby but without its place: the host took this player out, and the kick itself is on the way.
+        if (decoded && ready_ && next.epoch > map_.epoch && next.find(self_id_) < 0 && next.find(owner_id_) >= 0)
+            return removed_by_host();
         if (!decoded || !next.valid(self_id_, owner_id_)) return reject();
 
         if (ready_) {
@@ -1736,6 +1756,11 @@ private:
         emit_state();
     }
 
+    void removed_by_host() {
+        emit_error(SPRB_ERR_REMOVED);
+        leave_lobby();
+    }
+
     static void EOS_CALL on_lobby_update(const EOS_Lobby_LobbyUpdateReceivedCallbackInfo *info) {
         auto *self = static_cast<EosBridge *>(info->ClientData);
         if (self->shutting_down_ || !self->active_ || !info->LobbyId || self->lobby_id_ != info->LobbyId) return;
@@ -1758,6 +1783,9 @@ private:
             self->leave_lobby();
             return;
         }
+        if (info->CurrentStatus == EOS_ELobbyMemberStatus::EOS_LMS_KICKED && !self->is_host_ &&
+            puid_to_string(info->TargetUserId) == self->self_puid_str_)
+            return self->removed_by_host();
         if (self->is_host_) self->reconcile_owner();
         else self->sync_member();
     }
@@ -1936,6 +1964,7 @@ private:
         reasm_.clear();
         unproven_since_.clear();
         kicked_puids_.clear();
+        removed_puids_.clear();
         if (!lobby_id_.empty()) {
             destroy_or_leave_async(lobby_id_.c_str(), is_host_);
         }
@@ -1997,7 +2026,8 @@ private:
     std::map<uint64_t, TokenBucket> msg_buckets_;
     std::map<uint64_t, PeerReasm> reasm_;
     std::map<std::string, std::chrono::steady_clock::time_point> unproven_since_;
-    std::unordered_set<std::string> kicked_puids_;
+    std::unordered_set<std::string> kicked_puids_;    // never proved that they know the room code
+    std::unordered_set<std::string> removed_puids_;   // by the host, while the room is open
     EOS_HLobbySearch search_ = nullptr;
 
     EOS_NotificationId auth_exp_notif_ = EOS_INVALID_NOTIFICATIONID;

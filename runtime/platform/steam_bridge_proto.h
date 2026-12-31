@@ -23,7 +23,7 @@
 #define SPRB_ARGUMENT "--spr-ipc"       // the only argument the game passes
 
 enum {
-    SPRB_VERSION = 2,
+    SPRB_VERSION = 3,
     SPRB_HEADER = 12,
     SPRB_SLOTS = 4,
     SPRB_DATA_MAX = 4108,               // one message between players: 12-byte router header + 4096-byte live payload
@@ -45,6 +45,7 @@ enum {
     SPRB_SEND_UNRELIABLE = 0x07,        // u64 to, 1 to SPRB_DATA_MAX bytes
     SPRB_SHUTDOWN = 0x08,               // empty; leave, shut Steam down, close the pipe, exit
     SPRB_JOIN_CODE = 0x09,              // char code[SPRB_CODE_LEN]; EOS only, in place of JOIN_LOBBY
+    SPRB_REMOVE_PEER = 0x0A,            // u64 peer; host only: out of the room, and not let in again while it is open
     // bridge to game
     SPRB_FROM_BRIDGE = 0x80,            // the bit all of these have
     SPRB_HELLO_ACK = 0x81,              // u64 own identity; Steam runs and the user is signed in
@@ -69,7 +70,9 @@ enum {
     // EOS only
     SPRB_ERR_NO_EOS = 12,               // no connection, or device sign-in failed
     SPRB_ERR_BAD_CONFIG = 13,           // eos_config.ini is missing or invalid
-    SPRB_ERR_BAD_CODE = 14              // no lobby has this room code
+    SPRB_ERR_BAD_CODE = 14,             // no lobby has this room code
+    // both
+    SPRB_ERR_REMOVED = 15               // the host took this player out of the room
 };
 
 enum { SPRB_EFRAME = -1, SPRB_EVERSION = -2 };   // sprb_next
@@ -106,6 +109,7 @@ static inline int sprb_body_ok(uint16_t type, uint32_t len) {
     case SPRB_LOBBY_GONE: case SPRB_OFFLINE:
         return len == 0;
     case SPRB_CREATE_LOBBY: case SPRB_JOIN_LOBBY: case SPRB_HELLO_ACK: case SPRB_PEER_LOST:
+    case SPRB_REMOVE_PEER:
         return len == 8;
     case SPRB_JOIN_CODE: case SPRB_LOBBY_CODE:
         return len == SPRB_CODE_LEN;
@@ -149,7 +153,7 @@ static inline uint32_t sprb_put(uint8_t *out, uint16_t type, const void *body, u
     return SPRB_HEADER + len;
 }
 
-static inline uint32_t sprb_put_u64(uint8_t *out, uint16_t type, uint64_t v) {   // JOIN_LOBBY, HELLO_ACK, PEER_LOST
+static inline uint32_t sprb_put_u64(uint8_t *out, uint16_t type, uint64_t v) {   // JOIN_LOBBY, REMOVE_PEER, HELLO_ACK, PEER_LOST
     uint8_t b[8];
     sprb_w64(b, v);
     return sprb_put(out, type, b, sizeof b);

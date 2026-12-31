@@ -30,6 +30,7 @@
 #include "gfx.h"
 #include "flight.h"
 #include "host.h"
+#include "log_clean.h"
 #include "platform/platform.h"
 #include "sha256.h"
 
@@ -171,6 +172,37 @@ static void log_open(int game) {
     __atomic_store_n(&g_log_state, LOG_FILE, __ATOMIC_RELEASE);
     rt_log("version: %s (%s %s)", rt_port_version, game_name(), rt_game_display);
     rt_log("log: %s", g_log_path);
+}
+
+// Copies of this run's log and of the kept ones before it, without addresses and names, for a player to attach to a report.
+int rt_log_share(char *dir, size_t n) {
+    char from[PLAT_PATH_MAX * 3], to[PLAT_PATH_MAX * 3];
+    if (!plat_exe_path(from, sizeof from)) return 0;
+    char *cut = plat_last_sep(from), *f = strrchr(from, '/');
+    if (f > cut) cut = f;
+    if (!cut) return 0;
+    *cut = 0;
+    if (snprintf(dir, n, "%s/logs/share", from) >= (int)n) return 0;
+    plat_file_mkdir_p(dir);
+    LogClean c = {0};
+    int done = 0;
+    for (int i = 0; i < LOG_KEEP; i++) {
+        char name[32], number[8] = "";
+        if (i) snprintf(number, sizeof number, ".%d", i);
+        snprintf(name, sizeof name, "%s%s.log", port_name(), number);
+        if (snprintf(to, sizeof to, "%s/%s", dir, name) >= (int)sizeof to) return done;
+        memcpy(to + strlen(dir) - strlen("share"), name, strlen(name) + 1);   // logs/<name>
+        uint64_t size = 0;
+        uint8_t *text = plat_file_read(to, &size);
+        size_t m = 0;
+        char *clean = text ? log_clean(&c, (const char *)text, size, &m) : NULL;
+        free(text);
+        snprintf(to, sizeof to, "%s/%s", dir, name);
+        if (clean) done += plat_file_write_atomic(to, clean, m) != 0;
+        else plat_file_delete(to);   // an old copy without its log would be taken for a new one
+        free(clean);
+    }
+    return done;
 }
 
 static void parse_trace(void) {
@@ -537,7 +569,7 @@ static int usage(const char *argv0) {
     fprintf(stderr, "usage: %s [--exefs DIR] [--romfs DIR] [--profile DIR] [--selftest | --probe-loader | "
                     "--probe-cfg | --probe-dpi | --probe-kernel | --probe-ipc | --probe-ipc-lifetime | --probe-services | --probe-fs | --probe-gfx-abi | "
                     "--probe-nvn | --probe-nvn-tex | --probe-window | --probe-shader | --probe-shader-geometry | --probe-vkmem | "
-                    "--probe-vkexec | --probe-vkgeometry | --probe-vkgeometry-passthrough | --probe-vkgeometry-passthrough-ordering | --probe-vkclear | --probe-vkcopy-astc | --probe-vkpool | --probe-vkreset | --probe-astc | --probe-movie | --probe-aoc | --prepare-shaders | --translate-shaders | --warm-shaders | --boot |--seconds S [--shot PNG]]\n", argv0);
+                    "--probe-vkexec | --probe-vkgeometry | --probe-vkgeometry-passthrough | --probe-vkgeometry-passthrough-ordering | --probe-vkclear | --probe-vkcopy-astc | --probe-vkpool | --probe-vkreset | --probe-astc | --probe-movie | --probe-aoc | --prepare-shaders | --translate-shaders | --warm-shaders | --clean-logs | --boot |--seconds S [--shot PNG]]\n", argv0);
     return 2;
 }
 
@@ -631,6 +663,13 @@ int main(int argc, char **argv) {
         cfg.boot = cfg.seconds > 0;   // --seconds starts the game like --boot, with its checkpoints
         rt_boot();
         return 0;
+    }
+    if (!strcmp(mode, "--clean-logs")) {   // for a game that no longer starts; the menu has it too
+        char dir[PLAT_PATH_MAX * 3];
+        int n = rt_log_share(dir, sizeof dir);
+        if (n) printf("%d log(s) without addresses and names: %s\n", n, dir);
+        else fprintf(stderr, "no log was found, or no copy could be written\n");
+        return !n;
     }
     if (!strcmp(mode, "--selftest")) return selftest();
     if (!strcmp(mode, "--probe-loader")) return probe_loader();

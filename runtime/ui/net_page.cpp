@@ -205,6 +205,8 @@ static void draw_framework_rows(int fw, int state, int pct, bool ready, const ch
         opt_text(UI_MENU_ACTION_FAILED, true);
 }
 
+static void rows_room(int (*players)(int *, uint64_t *), int (*remove)(uint64_t));
+
 static void rows_steam(int state, int pct, bool ready, const char *override_path) {
     static const UiTextId modes[] = {
         UI_MENU_NET_EOS_EACH,
@@ -215,6 +217,7 @@ static void rows_steam(int state, int pct, bool ready, const char *override_path
     };
 
     opt_group(UI_MENU_NET_STEAM);
+    rows_room(steam_bridge_players, steam_bridge_remove);
     opt_choice("TOTK_STEAM_LOBBY", UI_MENU_NET_LOBBY, modes, IM_ARRAYSIZE(modes), UI_MENU_NET_LOBBY_DESC);
     draw_framework_rows(NET_FW_STEAM, state, pct, ready, override_path);
 }
@@ -227,6 +230,7 @@ static void rows_eos(int state, int pct, bool ready, const char *override_path) 
     };
 
     opt_group(UI_MENU_NET_EOS);
+    rows_room(eos_bridge_players, eos_bridge_remove);
 
     if (opt_choice("TOTK_EOS_LOBBY", UI_MENU_NET_EOS_LOBBY, modes, IM_ARRAYSIZE(modes), UI_MENU_NET_EOS_LOBBY_DESC)) {
         g_eos_paste_bad = false;
@@ -459,10 +463,20 @@ static void line_status(const DirectView &v) {
     else if (v.players == 1 && !v.knocks) opt_line(menu_text(UI_MENU_NET_DIRECT_NOBODY));
 }
 
+// One button for each player but the host, who has the first place.
+template <class Remove> static void rows_remove(const uint64_t *place, UiTextId desc, Remove remove) {
+    static const UiTextId names[DIRECT_PLACES] = {UI_MENU_NET_DIRECT_PLAYERS, UI_MENU_NET_DIRECT_PLAYER2,
+                                                  UI_MENU_NET_DIRECT_PLAYER3, UI_MENU_NET_DIRECT_PLAYER4};
+    for (int i = 1; i < DIRECT_PLACES; i++) {
+        char id[40];
+        if (!place[i]) continue;
+        snprintf(id, sizeof id, "##net_out_%016llx", (unsigned long long)place[i]);
+        if (opt_button(id, names[i], desc, menu_text(UI_MENU_NET_DIRECT_REMOVE))) remove(place[i]);
+    }
+}
+
 static void rows_direct(const DirectView &v, bool ready, const char *override_path) {
     static const UiTextId modes[] = {UI_MENU_NET_EOS_EACH, UI_MENU_NET_DIRECT_HOST, UI_MENU_NET_DIRECT_JOIN};
-    static const UiTextId players[DIRECT_PLACES] = {UI_MENU_NET_DIRECT_PLAYERS, UI_MENU_NET_DIRECT_PLAYER2,
-                                                    UI_MENU_NET_DIRECT_PLAYER3, UI_MENU_NET_DIRECT_PLAYER4};
     const char *const lobby_key = "TOTK_DIRECT_LOBBY";
     const bool hosting = v.state == DIRECT_HOSTING;
 
@@ -482,13 +496,7 @@ static void rows_direct(const DirectView &v, bool ready, const char *override_pa
     }
     if (hosting && v.players > 1) {
         opt_group(UI_MENU_NET_DIRECT_PLAYERS);
-        for (int i = 1; i < DIRECT_PLACES; i++) {
-            char id[40];
-            if (!v.place[i]) continue;
-            snprintf(id, sizeof id, "##net_out_%016llx", (unsigned long long)v.place[i]);
-            if (opt_button(id, players[i], UI_MENU_NET_DIRECT_REMOVE_DESC, menu_text(UI_MENU_NET_DIRECT_REMOVE)))
-                direct_bridge_remove(v.room, v.place[i]);
-        }
+        rows_remove(v.place, UI_MENU_NET_DIRECT_REMOVE_DESC, [&](uint64_t player) { direct_bridge_remove(v.room, player); });
     }
 
     opt_text(UI_MENU_NET_DIRECT_ABOUT);
@@ -760,6 +768,37 @@ static void direct_tick(uint64_t now) {
     old = v;
 }
 
+// Who comes and goes in a room over Steam or Epic, and what is to be done next: the game's own list says nothing of it.
+static void room_tick(void) {
+    static int old;
+    int hosting = 0;
+    char text[320];
+    int n = steam_bridge_players(&hosting, nullptr);
+    if (!n) n = eos_bridge_players(&hosting, nullptr);
+    if (n == old) return;
+    if (!n) {
+        if (bridge_was_removed()) toast(UI_MENU_NET_ROOM_REMOVED, 15000);
+        else if (lan_play_on()) toast(UI_MENU_NET_ROOM_LOST, 15000);   // else this player left
+    } else if (old) {   // the first look: the message of a room opened or joined stands (ov_lan.c)
+        const UiTextId id = n < old ? UI_MENU_NET_WENT : hosting && !raiders_net_in_raid() ? UI_MENU_NET_CAME_HOST : UI_MENU_NET_CAME;
+        snprintf(text, sizeof text, menu_text(id), n);
+        menu_toast_for(text, id == UI_MENU_NET_CAME_HOST ? 15000 : 5000);
+    }
+    old = n;
+}
+
+// The room in the menu's tab as long as there is one, and for its host a button to remove each other player.
+static void rows_room(int (*players)(int *, uint64_t *), int (*remove)(uint64_t)) {
+    int hosting = 0;
+    uint64_t others[DIRECT_PLACES];
+    const int n = players(&hosting, others);
+    if (!n) return;
+    char text[256];
+    snprintf(text, sizeof text, menu_text(hosting ? UI_MENU_NET_DIRECT_OPEN : UI_MENU_NET_DIRECT_JOINED), n);
+    ImGui::TextWrapped("%s", text);
+    if (hosting) rows_remove(others, UI_MENU_NET_ROOM_REMOVE_DESC, [&](uint64_t player) { remove(player); });
+}
+
 bool net_knocking(void) {
     DirectView v;
     direct_bridge_view(&v);
@@ -869,6 +908,7 @@ void net_code_tick(void) {
     if (now < next) return;
     next = now + 200000000ull;
     direct_tick(now);
+    room_tick();
     char raw[EOS_CODE_CAP] = "", nice[CODE_SHOWN], text[256];
     if (!eos_bridge_active_code(raw, sizeof raw)) {
         shown[0] = 0;

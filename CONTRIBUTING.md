@@ -36,7 +36,7 @@ The rules are in [AGENTS.md](AGENTS.md), "Reusing code". In short: the repositor
 
 ## Reporting bugs
 
-Open an issue on [this repository](https://github.com/Elie-0066/SPR-Recomp-Project/issues) with the matching template. Include the commit you built (`git rev-parse --short HEAD`), your GPU, driver and Windows version, the log (`logs\spr.log` in the build folder, next to `spr-recomp.exe`; after a crash, copy it before you start the game again), and the steps to reproduce. Describe what you see instead of attaching screenshots of the game. [docs/dkb-testing.md](docs/dkb-testing.md) covers building, running and the useful settings.
+Open an issue on [this repository](https://github.com/Elie-0066/SPR-Recomp-Project/issues) with the matching template. Include the commit you built (`git rev-parse --short HEAD`), your GPU, driver and Windows version, the log (**F1 > Advanced > Make logs to share**, which takes IP addresses and your user name out), and the steps to reproduce. Describe what you see instead of attaching screenshots of the game. [docs/dkb-testing.md](docs/dkb-testing.md) covers building, running and the useful settings.
 
 ## Pull requests
 

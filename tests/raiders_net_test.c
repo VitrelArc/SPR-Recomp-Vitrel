@@ -21,6 +21,8 @@ const char *cfg_env(const char *name) {
 int net_install_state(int fw, int *percent) { (void)percent; return state[fw]; }
 int net_install_override_ok(const char *path) { return !strcmp(path, "good"); }
 void lan_choose(const char *name) { chosen = name; }
+static int left;
+void lan_play_left(void) { left++; }
 static char line[400];
 static int lines, toasts, wait_s = 90;
 void rt_log(const char *fmt, ...) {
@@ -95,6 +97,7 @@ static void session_ends(void) {
     CHECK(c.x[10] == 77 && lines == 1 && strstr(line, "not named here"));
     clock_ns += 6000000000ull;
     on_session_end(&c);
+    CHECK(!left);   // only the way back to the console's online mode is explained
     CHECK(lines == 2 && raiders_net_in_raid());   // who is left plays on in the raid
     uint32_t word = 0;
     c.x[8] = (uint64_t)(uintptr_t)&word, c.x[9] = 0;

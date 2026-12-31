@@ -33,7 +33,7 @@ SUFFIX = '.exe' if WIN else ''
 
 # Frame constants (steam_bridge_proto.h + direct_proto.h)
 SPRB_MAGIC = 0x42525053
-SPRB_VERSION = 2
+SPRB_VERSION = 3
 SPRB_SLOTS = 4
 SPRB_DATA_MAX = 4108
 

@@ -85,6 +85,7 @@ static const char *eos_error(uint32_t code) {
     case SPRB_ERR_JOIN: return "the EOS lobby could not be joined";
     case SPRB_ERR_FULL: return "the EOS lobby is full";
     case SPRB_ERR_NOT_ALLOWED: return "the EOS lobby did not let this player in";
+    case SPRB_ERR_REMOVED: return "the host removed you from the room";
     case SPRB_ERR_NO_RELAY: return "the EOS relay servers could not be used";
     default: return NULL;
     }
@@ -129,6 +130,9 @@ static BridgeClient eos_client = {
     .find = eos_find,
     .room_codes = 1,
 };
+
+int eos_bridge_players(int *hosting, uint64_t others[4]) { return bridge_players(&eos_client, hosting, others); }
+int eos_bridge_remove(uint64_t player) { return bridge_remove(&eos_client, player); }
 
 static int eos_find(LanNet *out, uint32_t want, char *why, size_t n) {
     (void)want;

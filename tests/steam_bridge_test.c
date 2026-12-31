@@ -281,6 +281,23 @@ int main(int argc, char **argv) {
     if (!strcmp(argv[2], "pair")) {
         if (!host) check_transmit_policy(t, &net, session, HOST_ADDR);
         handshake(t, &net, discovery, session, host);
+    } else if (!strcmp(argv[2], "remove")) {   // the host takes the friend out, and its room goes on
+        handshake(t, &net, discovery, session, host);
+        uint64_t others[4], end = plat_now_ms() + 5000;
+        int hosting = 0;
+        CHECK(!steam_bridge_remove(0) && !steam_bridge_remove(12345));
+        if (host) {
+            CHECK(steam_bridge_players(&hosting, others) == 2 && hosting && !others[0] && others[3] && !bridge_was_removed());
+            CHECK(steam_bridge_remove(others[3]));
+        } else if (steam_bridge_players(&hosting, others)) {
+            CHECK(!hosting && others[0] && !others[3] && !steam_bridge_remove(others[0]));   // only the host removes
+        }
+        while (host ? steam_bridge_players(&hosting, others) != 1 : t->is_up()) {
+            CHECK(plat_now_ms() < end);
+            plat_sleep_ms(5);
+        }
+        CHECK(bridge_was_removed() == !host && t->is_up() == host);
+        if (host) CHECK(!others[3]);
     } else if (!strcmp(argv[2], "fault")) {
         CHECK(!host);
         wait_for_fault(t, &net, session, fault);

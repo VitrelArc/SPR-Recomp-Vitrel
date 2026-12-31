@@ -132,7 +132,7 @@ int main(int argc, char **argv) {
     if (argc > 3) return machine(&n, !strcmp(argv[1], "host"), (uint16_t)atoi(argv[2]), atoi(argv[3]));
     rules();
     LanNet x;
-    CHECK(!lan_find(&x, ip("10.255.254.253"), why, sizeof why) && strstr(why, "10.255.254.253"));
+    CHECK(!lan_find(&x, ip("10.255.254.253"), why, sizeof why) && strstr(why, "lan_addr") && !strstr(why, "10.255"));
     if (have) {
         CHECK(lan_find(&x, n.addr, why, sizeof why) && x.addr == n.addr);
         talk(&n);

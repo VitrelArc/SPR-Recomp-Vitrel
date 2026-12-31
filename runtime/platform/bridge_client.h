@@ -112,6 +112,12 @@ typedef struct {
     SteamNetSlotMap map;
 } BridgeRoom;
 int bridge_room(const BridgeClient *c, BridgeRoom *out);
+// How many players are in that room, 0 without one. others (may be NULL): who has which place, 0 for a free one and for
+// this player's own.
+int bridge_players(const BridgeClient *c, int *hosting, uint64_t others[SPRB_SLOTS]);
+// The host takes a player out of the room. 0: not the host, or no such player. Any thread, never waits.
+int bridge_remove(const BridgeClient *c, uint64_t player);
+int bridge_was_removed(void);   // 1: the last room ended because its host took this player out
 // Queues one whole frame that only c->next knows for the room with this number, when c is still in it and hosts it. Never
 // waits. 0: not sent. Any thread.
 int bridge_put(const BridgeClient *c, unsigned room, const uint8_t *frame, uint32_t len);

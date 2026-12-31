@@ -220,6 +220,27 @@ int main(void) {
     SUBMIT();
     CHECK(!AVAILABLE() && !L.joining);
 
+    // the way back to the console's online mode is explained once, but not when an error ended LAN Play
+    toast[0] = 0;
+    lan_play_left();
+    CHECK(!toast[0]);   // there was no LAN Play yet
+    SUBMIT();
+    CHECK(lan_play_on());
+    lan_play_left();
+    CHECK(!toast[0]);
+    CANCEL();
+    lan_play_left();
+    CHECK(!lan_play_on() && toast[0]);
+    toast[0] = 0;
+    lan_play_left();
+    CHECK(!toast[0]);
+    SUBMIT();
+    lan_error_is_left();
+    CANCEL();
+    lan_play_left();
+    CHECK(!toast[0]);
+    L.error_ns = 0;
+
     SUBMIT();
     CHECK(AVAILABLE() == 1 && !CONFIG() && net32(v[0]) == net.addr && net32(v[1]) == net.mask && !v[3]);
     online_only();

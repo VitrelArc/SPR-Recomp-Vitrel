@@ -69,4 +69,8 @@ typedef struct {
 const LanTransport *lan_transport(const char *name);     // NULL, "" or "lan": the UDP one above; NULL when unknown
 void lan_choose(const char *name);                       // the transport of the button the player pressed; a string that stays
 const char *lan_chosen(const char *otherwise);           // that name, or otherwise before the first one
+// ov_lan.c, any thread: 1 while the game is in LAN Play. And the game went back to its online mode, which ends LAN Play and
+// which it reports as an error of its own: tells the player what that means, unless something else ended it just before.
+int lan_play_on(void);
+void lan_play_left(void);
 void lan_transport_add(const LanTransport *t);           // before main only, from a constructor in the transport's file

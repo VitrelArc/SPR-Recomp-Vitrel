@@ -80,6 +80,7 @@ static PlatCond changed = PLAT_COND_INIT;
 static Link *cur;
 static uint64_t cancel_gen;            // goes up with every leave
 static uint64_t find_gen;              // cancel_gen as the find that runs now began
+static int removed;                    // the last room ended because its host took this player out
 static int announced;                  // find_gen is already that of the next find
 
 // The first question can hold a room code or an invitation, so nothing but game data is left behind in a buffer.
@@ -234,7 +235,10 @@ static int take(Link *k, const SprbFrame *f) {
         uint32_t code = sprb_r32(f->body);
         if (code == SPRB_ERR_INVITE_UI) {
             if (!k->noted) { k->noted = 1; k->note = error_text(k, code); }
-        } else link_fail(k, error_text(k, code));
+        } else {
+            removed |= code == SPRB_ERR_REMOVED;
+            link_fail(k, error_text(k, code));
+        }
         return 1;
     }
     default: {
@@ -742,6 +746,7 @@ void bridge_find_begin(void) {
     plat_mutex_lock(&lock);
     if (!announced) find_gen = cancel_gen;
     announced = 0;
+    removed = 0;
     plat_mutex_unlock(&lock);
 }
 
@@ -786,6 +791,39 @@ int bridge_room(const BridgeClient *c, BridgeRoom *out) {
     if (ok) *out = (BridgeRoom){cur->room, cur->want_mode != 0, cur->map};
     plat_mutex_unlock(&lock);
     return ok;
+}
+
+int bridge_players(const BridgeClient *c, int *hosting, uint64_t others[SPRB_SLOTS]) {
+    int n = 0;
+    *hosting = 0;
+    if (others) memset(others, 0, SPRB_SLOTS * sizeof *others);
+    plat_mutex_lock(&lock);
+    if (in_room(c)) {
+        *hosting = cur->want_mode != 0;
+        for (int i = 0; i < SPRB_SLOTS; i++) {
+            const uint64_t id = cur->map.slots[i];
+            n += id != 0;
+            if (others && id != cur->self) others[i] = id;
+        }
+    }
+    plat_mutex_unlock(&lock);
+    return n;
+}
+
+int bridge_remove(const BridgeClient *c, uint64_t player) {
+    plat_mutex_lock(&lock);
+    uint8_t *p = in_room(c) && cur->want_mode && player != cur->self && slot_of(cur->map.slots, player) >= 0 ?
+                 out_place(cur, OUT_CORE_RESERVED) : NULL;
+    if (p) out_add(cur, sprb_put_u64(p, SPRB_REMOVE_PEER, player));
+    plat_mutex_unlock(&lock);
+    return p != NULL;
+}
+
+int bridge_was_removed(void) {
+    plat_mutex_lock(&lock);
+    int was = removed;
+    plat_mutex_unlock(&lock);
+    return was;
 }
 
 int bridge_put(const BridgeClient *c, unsigned room, const uint8_t *frame, uint32_t len) {

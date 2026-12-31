@@ -481,6 +481,10 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_INPUT_RECORD] = "Input recording",
     [UI_MENU_INPUT_RECORD_DESC] = "Writes your inputs to a file for bug reports.",
     [UI_MENU_OPEN_LOG] = "Open log folder", [UI_MENU_OPEN_LOG_DESC] = "Shows the folder with the log files.",
+    [UI_MENU_SHARE_LOG] = "Make logs to share",
+    [UI_MENU_SHARE_LOG_DESC] = "For a problem report: copies the logs and takes out IP and hardware addresses, Steam IDs, "
+        "invitations and your user name in folder names. Then it opens the folder with the copies. Nothing is sent.\n"
+        "spr.log is this session, spr.1.log the one before.",
     [UI_MENU_COPY_INFO] = "Copy system info",
     [UI_MENU_COPY_INFO_DESC] = "Copies GPU, driver, CPU, RAM and changed settings to the clipboard.",
     [UI_MENU_COPY_INFO_DONE] = "Copied", [UI_MENU_ACTION_FAILED] = "did not work",
@@ -601,8 +605,24 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_NET_EOS_GO] = "Join",
     [UI_MENU_NET_EOS_CODE] = "Room code: %s\nSend it to your friends.",
     [UI_MENU_NET_EOS_CODE_COPIED] = "Room code: %s (copied)\nSend it to your friends.",
-    [UI_MENU_NET_OPENED] = "You opened a room.\nYour friends can join with Online Play now.",
-    [UI_MENU_NET_JOINED] = "You joined a friend's room.",
+    [UI_MENU_NET_OPENED] = "You opened a room.\nYour friends can join with Online Play now.\n"
+        "Stay online until they are in: holding ZR in the room list closes this room.",
+    [UI_MENU_NET_JOINED] = "You joined a friend's room.\n"
+        "Next, the host chooses Create a Room and you pick it in the list. Is the list empty? Refresh it.",
+    [UI_MENU_NET_CAME_HOST] = "A friend is in your room (%d of 4).\n"
+        "If you have not yet, choose Create a Room now. Your friend then picks it in the list.",
+    [UI_MENU_NET_CAME] = "Another player is in the room (%d of 4).",
+    [UI_MENU_NET_WENT] = "A player left the room (%d of 4).",
+    [UI_MENU_NET_ROOM_LOST] = "The online room was closed or the connection to it was lost.\n"
+        "To go on, the host chooses Online Play first, then everyone else.",
+    [UI_MENU_NET_ROOM_REMOVED] = "The host removed you from the room.",
+    [UI_MENU_NET_ROOM_REMOVE_DESC] = "Removes this player from your room. They can only come back after you close it and "
+        "open a new one.",
+    [UI_MENU_NET_CLOSED] = "You left multiplayer. If the game shows a communication error now, nothing is wrong.\n"
+        "To go on, choose Online Play or Local Play again.",
+    [UI_MENU_NET_CLOSED_ROOM] = "You left Online Play, so your room is closed and everyone in it is out.\n"
+        "If the game shows a communication error now, nothing is wrong.\n"
+        "To go on, choose Online Play again first. Then your friends join again.",
     [UI_MENU_NET_RAID_WAIT] = "Still waiting for the other players to load. Please leave the game open.",
     [UI_MENU_NET_PLAYER_LEFT] = "A player left the game.",
     [UI_MENU_NET_PLAYER_LEFT_END] = "A player left the game, so the session has ended.\nThis is not a connection problem.",

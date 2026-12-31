@@ -48,9 +48,13 @@ Valve's library is not shipped with SPR Recomp. You get it directly from Valve's
 
 1. Agree on one player to be the host. Everyone else must be a direct Steam friend of that host.
 2. In camp, the host walks to the radio, chooses **Online Play**, and selects **Host for friends**. Wait until you see "You opened a room."
-3. Friends walk to the radio, choose **Online Play**, and select **Join a friend**. The game searches for a friend's room and accepts Steam invitations for 45 seconds.
-4. Once everyone is in the room list, one player presses **Y** to create a room inside the game. The others pick it from the list (press **X** to refresh).
-5. To end the connection and choose **Online Play** or **Local Play** again, hold **ZR** in the room list.
+3. Friends walk to the radio, choose **Online Play**, and select **Join a friend**. The game finds the room of a Steam friend by itself, so nobody has to send an invitation. It searches for 45 seconds and also takes an invitation accepted in Steam.
+4. The host waits for "A friend is in your room (2 of 4)." and presses **Y** to create a room inside the game. The others pick it from the list (press **X** to refresh).
+5. To end the connection and choose **Online Play** or **Local Play** again, hold **ZR** in the room list. If the host does that, everyone is out. A communication error right after it means nothing.
+
+![The question at the radio: Host for friends, Join a friend or Cancel](images/multiplayer/steam-question.png)
+
+The host can remove a player in **F1 > Network**: see [Remove a player](multiplayer.md#5-remove-a-player-host-only).
 
 While you play over Steam, Steam shows the game as **Spacewar** (Valve's test AppID `480`).
 
@@ -134,8 +138,14 @@ In **F1 > Network**, set **Online Play uses** to **Epic Online Services**. If yo
 1. In camp, walk to the radio and choose **Online Play**. By default (**Epic room** set to **Ask each time**), the game asks whether to **Host a room** or **Join with a code**.
 2. **Host:** Choose **Host a room**. The game shows a 12-character code (`XXXX-XXXX-XXXX`) and copies it to your clipboard. Send it privately to up to three friends. You can copy it again anytime in **F1 > Network > Copy room code**.
 3. **Friends:** Copy the full 12-character code including both dashes before choosing **Join with a code** at the radio. Check the code and select **Join**. You can also paste it with **Paste room code**, type it, or enter it with a controller.
-4. Once everyone reaches the room list, one player creates a room with **Y**, and the others pick it in the list (**X** refreshes it).
-5. Hold **ZR** in the room list to end the connection and choose again.
+4. The host waits for "A friend is in your room (2 of 4)." and creates a room with **Y**. The others pick it in the list (**X** refreshes it).
+5. Hold **ZR** in the room list to end the connection and choose again. If the host does that, everyone is out and the next room has a new code. A communication error right after it means nothing.
+
+![The question at the radio: Host a room, Join with a code or Cancel](images/multiplayer/epic-question.png)
+
+![Entering a friend's room code, with a button to paste it](images/multiplayer/epic-code.png)
+
+The host can remove a player in **F1 > Network**: see [Remove a player](multiplayer.md#5-remove-a-player-host-only).
 
 If you change **Epic room** in **F1 > Network** to **Host a room** or **Join with a code**, the radio skips the question. With **Join with a code**, paste your friend's code in **F1 > Network > Paste room code** before using the radio.
 

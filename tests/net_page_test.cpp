@@ -67,6 +67,17 @@ int test_let_in(unsigned room, uint64_t player, int yes) {
 }
 int test_steam_asking(void) { return g_steam == STEAM_ASK_WAITING; }
 void test_steam_answer(int answer) { if (test_steam_asking()) g_steam = answer; }
+static int g_players, g_opened, g_play_on;   // the Steam room, and whether the game is in LAN Play
+static uint64_t g_out;                       // the player the host removed
+static int g_was_out;                        // this player was removed
+int test_steam_players(int *hosting, uint64_t others[4]) {
+    *hosting = g_players && g_opened;
+    for (int i = 0; others && i < 4; i++) others[i] = i && i < g_players ? 100u + (unsigned)i : 0;
+    return g_players;
+}
+int test_steam_remove(uint64_t player) { g_out = player; return 1; }
+int test_was_removed(void) { return g_was_out; }
+int lan_play_on(void) { return g_play_on; }
 int test_eos_asking(void) { return g_eos == EOS_ASK_WAITING; }
 void test_eos_answer(int answer) { if (test_eos_asking()) g_eos = answer; }
 int test_code(char *out, size_t cap) {
@@ -825,7 +836,54 @@ static void epic(void) {
     }
 }
 
+// Who comes and goes in a Steam room, as the player reads it.
+static void room(int players, const char *says) {
+    g_players = players;
+    g_toast = "nothing new";
+    g_time += 300000000ull;
+    frames(2);
+    CHECK(g_toast.find(says) != std::string::npos);
+}
+
+static void steam_room(void) {
+    g_play_on = g_opened = 1;
+    room(1, "nothing new");   // ov_lan.c says that a room was opened
+    room(2, "A friend is in your room (2 of 4).");
+    CHECK(g_toast.find("Create a Room") != std::string::npos);
+    room(2, "nothing new");
+    room(1, "A player left the room (1 of 4).");
+    g_play_on = 0;
+    room(0, "nothing new");   // left on purpose
+    g_play_on = 1, g_opened = 0;
+    room(2, "nothing new");
+    room(3, "Another player is in the room (3 of 4).");
+    room(0, "The online room was closed");
+    room(2, "nothing new");
+    g_was_out = 1;
+    room(0, "The host removed you");
+    g_was_out = 0;
+    // The Network tab: the host has a button for each other player, a friend has none.
+    const std::string before = cfg_value("TOTK_NET_TRANSPORT");
+    cfg_set("TOTK_NET_TRANSPORT", "steam");
+    g_open = true, g_opened = 1, g_players = 3;
+    frames(4);
+    CHECK(shown(UI_MENU_NET_DIRECT_PLAYER2) && shown(UI_MENU_NET_DIRECT_PLAYER3) && !shown(UI_MENU_NET_DIRECT_PLAYER4));
+    choose("##net_out_0000000000000066");
+    CHECK(g_out == 102 && shown(UI_MENU_NET_ROOM_REMOVE_DESC));
+    picture("16-steam-room");
+    g_opened = 0;
+    frames(4);
+    CHECK(shown(UI_MENU_NET_DIRECT_JOINED) && !shown(UI_MENU_NET_DIRECT_REMOVE));
+    g_players = 0;
+    frames(4);
+    CHECK(!shown(UI_MENU_NET_DIRECT_JOINED));
+    cfg_set("TOTK_NET_TRANSPORT", before.c_str());
+    g_open = false;
+    g_play_on = 0;
+}
+
 static void steam(void) {
+    steam_room();
     CHECK(!strcmp(cfg_value("TOTK_STEAM_LOBBY"), "ask"));
     for (int i = 0; i < 5; i++) {
         g_steam = STEAM_ASK_WAITING;
